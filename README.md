@@ -3,7 +3,7 @@
 Visualizador de planilhas `.xlsx` no navegador, em TypeScript, desenhado em canvas e com a cara do Excel.
 Sem instalar programa, sem servidor: o arquivo é lido e desenhado na própria página.
 
-**Playground:** https://wallacemuylaert.github.io/planilha-web/ (escolha ou arraste um `.xlsx`).
+**Playground:** https://wallacemuylaert.github.io/planilha-web/ (arraste um `.xlsx` para a página ou use o exemplo).
 
 ![Planilha aberta no visualizador](docs/tela.png)
 

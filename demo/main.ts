@@ -12,11 +12,6 @@ async function abrirArquivo(f: File): Promise<void> {
   }
 }
 
-document.getElementById("arquivo")!.addEventListener("change", (e) => {
-  const f = (e.target as HTMLInputElement).files?.[0];
-  if (f) void abrirArquivo(f);
-});
-
 document.getElementById("exemplo")!.addEventListener("click", async () => {
   const r = await fetch(`${import.meta.env.BASE_URL}vendas.xlsx`);
   v.abrir(await r.arrayBuffer());
