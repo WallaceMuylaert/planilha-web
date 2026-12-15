@@ -12,11 +12,6 @@ async function abrirArquivo(f: File): Promise<void> {
   }
 }
 
-document.getElementById("exemplo")!.addEventListener("click", async () => {
-  const r = await fetch(`${import.meta.env.BASE_URL}vendas.xlsx`);
-  v.abrir(await r.arrayBuffer());
-});
-
 grade.addEventListener("dragover", (e) => {
   e.preventDefault();
   grade.classList.add("arrastando");
@@ -30,4 +25,6 @@ grade.addEventListener("drop", (e) => {
 });
 
 // Já abre com o exemplo para a página não nascer vazia.
-document.getElementById("exemplo")!.click();
+void fetch(`${import.meta.env.BASE_URL}vendas.xlsx`)
+  .then((r) => r.arrayBuffer())
+  .then((b) => v.abrir(b));
