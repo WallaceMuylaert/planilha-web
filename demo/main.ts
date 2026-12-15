@@ -2,7 +2,7 @@
 import { VisualizadorPlanilha } from "../src/index";
 
 const grade = document.getElementById("grade")!;
-const v = new VisualizadorPlanilha(grade, { faixa: true });
+const v = new VisualizadorPlanilha(grade, { faixa: new URLSearchParams(location.search).get("faixa") !== "0" });
 
 async function abrirArquivo(f: File): Promise<void> {
   try {
