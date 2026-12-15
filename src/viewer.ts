@@ -1,6 +1,8 @@
 import { chave, type Aba, type Celula, type Estilo, type Planilha } from "./model";
+import { criarCarregando, type Carregando, type OpcoesCarregando } from "./carregando";
 import { copiarTexto } from "./clipboard";
 import { criarFaixa, type Faixa } from "./faixa";
+import { aplicarVariaveis, corContraste, legivelNoFundo, resolverTema, TEMAS, v, type NomeTema, type OpcaoTema, type Tema } from "./tema";
 import { quebrarTexto, textoDeNumero } from "./texto";
 import { limitarZoom, proximoZoom } from "./zoom";
 import { divisaProxima, larguraIdeal, tamanhoArrastado } from "./redimensionar";
@@ -13,14 +15,14 @@ export interface OpcoesVisualizador extends OpcoesLeitura {
   abas?: boolean;
   /** Mostra a faixa de ferramentas (Início e Exibir) no alto. Padrão: não. */
   faixa?: boolean;
+  /** "claro", "escuro" ou "auto" (segue o sistema). Padrão: "claro". */
+  tema?: OpcaoTema;
+  /** Tela de carregamento ao abrir arquivo: ligada por padrão; `false` desliga; objeto personaliza. */
+  carregando?: boolean | OpcoesCarregando;
 }
 
 const LARG_CAB_PADRAO = 46;
 const ALT_CAB_PADRAO = 24;
-const COR_GRADE = "#d4d4d4";
-const COR_CAB = "#f3f3f3";
-const COR_CAB_TEXTO = "#444";
-const COR_SELECAO = "#107c41";
 const PX = 96 / 72;
 
 interface Geometria {
@@ -69,6 +71,9 @@ export class VisualizadorPlanilha {
   #lc = LARG_CAB_PADRAO;
   #ac = ALT_CAB_PADRAO;
   #zoom = 1;
+  #t: Tema = TEMAS.claro;
+  #nomeTema: NomeTema = "claro";
+  readonly #carregando: Carregando | null;
   /** Colunas que a pessoa redimensionou à mão: o texto delas fica na célula, sem se espalhar pelas vizinhas. */
   readonly #colunasRecolhidas = new WeakMap<Aba, Set<number>>();
   #grade: boolean | null = null;
@@ -81,14 +86,18 @@ export class VisualizadorPlanilha {
   constructor(container: HTMLElement, opcoes: OpcoesVisualizador = {}) {
     this.#opcoes = opcoes;
     this.#raiz = container;
+    this.#nomeTema = resolverTema(opcoes.tema, typeof matchMedia === "function" && matchMedia("(prefers-color-scheme: dark)").matches);
+    this.#t = TEMAS[this.#nomeTema];
+    aplicarVariaveis(container, this.#t);
+    this.#carregando = opcoes.carregando === false ? null : criarCarregando(typeof opcoes.carregando === "object" ? opcoes.carregando : {});
     container.replaceChildren();
-    Object.assign(container.style, { display: "flex", flexDirection: "column", overflow: "hidden", background: "#fff", font: "12px system-ui, sans-serif" });
+    Object.assign(container.style, { display: "flex", flexDirection: "column", overflow: "hidden", position: "relative", background: v("fundo"), color: v("barraTexto"), font: "12px system-ui, sans-serif" });
 
     const barra = document.createElement("div");
     this.#barra = barra;
-    Object.assign(barra.style, { display: opcoes.barraDeFormula === false ? "none" : "flex", gap: "8px", alignItems: "center", padding: "4px 8px", borderBottom: "1px solid #ddd", background: "#fafafa", color: "#333", minHeight: "24px" });
+    Object.assign(barra.style, { display: opcoes.barraDeFormula === false ? "none" : "flex", gap: "8px", alignItems: "center", padding: "4px 8px", borderBottom: `1px solid ${v("borda")}`, background: v("barraBg"), color: v("barraTexto"), minHeight: "24px" });
     this.#endereco = document.createElement("span");
-    Object.assign(this.#endereco.style, { minWidth: "56px", fontWeight: "600", borderRight: "1px solid #ddd", paddingRight: "8px" });
+    Object.assign(this.#endereco.style, { minWidth: "56px", fontWeight: "600", borderRight: `1px solid ${v("borda")}`, paddingRight: "8px" });
     this.#conteudo = document.createElement("span");
     Object.assign(this.#conteudo.style, { overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", flex: "1" });
     barra.append(this.#endereco, this.#conteudo);
@@ -104,7 +113,7 @@ export class VisualizadorPlanilha {
     area.append(this.#canvas, this.#rolagem);
 
     this.#barraAbas = document.createElement("div");
-    Object.assign(this.#barraAbas.style, { display: opcoes.abas === false ? "none" : "flex", gap: "2px", padding: "0 6px", borderTop: "1px solid #ddd", background: "#f3f3f3", overflowX: "auto" });
+    Object.assign(this.#barraAbas.style, { display: opcoes.abas === false ? "none" : "flex", gap: "2px", padding: "0 6px", borderTop: `1px solid ${v("borda")}`, background: v("abasBg"), overflowX: "auto" });
 
     this.#faixa = opcoes.faixa
       ? criarFaixa({
@@ -118,10 +127,12 @@ export class VisualizadorPlanilha {
           alternarCabecalhos: () => this.alternarCabecalhos(),
           alternarBarraDeFormula: () => this.alternarBarraDeFormula(),
           alternarCongelar: () => this.alternarCongelar(),
+          alternarTema: () => this.definirTema(this.#nomeTema === "escuro" ? "claro" : "escuro"),
         })
       : null;
     if (this.#faixa) container.append(this.#faixa.el);
     container.append(barra, area, this.#barraAbas);
+    if (this.#carregando) container.append(this.#carregando.el);
     this.#rolagem.addEventListener("scroll", () => this.#agendar());
     this.#rolagem.addEventListener("pointerdown", (e) => this.#apertar(e));
     this.#rolagem.addEventListener("pointermove", (e) => this.#mover(e));
@@ -132,10 +143,39 @@ export class VisualizadorPlanilha {
     this.#atualizarFaixa();
   }
 
-  /** Abre a partir dos bytes de um .xlsx. */
-  abrir(bytes: Uint8Array | ArrayBuffer): void {
+  /** Abre a partir dos bytes de um .xlsx. Mostra a tela de carregamento enquanto lê. */
+  async abrir(bytes: Uint8Array | ArrayBuffer): Promise<void> {
     const b = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes);
-    this.definirPlanilha(lerXlsx(b, this.#opcoes));
+    this.mostrarCarregando();
+    try {
+      // cede o quadro para a tela de carregamento aparecer antes da leitura (que trava a página)
+      await new Promise<void>((ok) => setTimeout(ok, 30));
+      this.definirPlanilha(lerXlsx(b, this.#opcoes));
+    } finally {
+      this.ocultarCarregando();
+    }
+  }
+
+  /** Mostra a tela de carregamento. `progresso`: 0 a 1, ou omitido para barra sem fim. */
+  mostrarCarregando(rotulo?: string, progresso?: number | null): void {
+    this.#carregando?.mostrar(rotulo, progresso);
+  }
+
+  ocultarCarregando(): void {
+    this.#carregando?.ocultar();
+  }
+
+  get tema(): NomeTema {
+    return this.#nomeTema;
+  }
+
+  definirTema(nome: NomeTema): void {
+    if (nome === this.#nomeTema) return;
+    this.#nomeTema = nome;
+    this.#t = TEMAS[nome];
+    aplicarVariaveis(this.#raiz, this.#t);
+    this.#atualizarFaixa();
+    this.#agendar();
   }
 
   definirPlanilha(p: Planilha): void {
@@ -161,7 +201,7 @@ export class VisualizadorPlanilha {
       const b = document.createElement("button");
       b.textContent = a.nome;
       b.dataset.aba = String(i);
-      Object.assign(b.style, { border: "none", padding: "5px 14px", cursor: "pointer", background: "transparent", color: "#333", font: "inherit" });
+      Object.assign(b.style, { border: "none", padding: "5px 14px", cursor: "pointer", background: "transparent", color: v("abaTexto"), font: "inherit" });
       b.addEventListener("click", () => this.#trocarAba(i));
       this.#barraAbas.append(b);
     });
@@ -172,10 +212,10 @@ export class VisualizadorPlanilha {
     const aba = this.#aba;
     for (const b of Array.from(this.#barraAbas.children) as HTMLElement[]) {
       const ativa = b.dataset.aba === String(i);
-      b.style.background = ativa ? "#fff" : "transparent";
+      b.style.background = ativa ? v("abaAtivaBg") : "transparent";
       b.style.fontWeight = ativa ? "600" : "400";
-      b.style.color = ativa ? COR_SELECAO : "#333";
-      b.style.borderBottom = ativa ? `2px solid ${COR_SELECAO}` : "2px solid transparent";
+      b.style.color = ativa ? v("selecao") : v("abaTexto");
+      b.style.borderBottom = ativa ? `2px solid ${v("selecao")}` : "2px solid transparent";
     }
     this.#sel = null;
     this.#atualizarBarra();
@@ -416,6 +456,7 @@ export class VisualizadorPlanilha {
       barraDeFormula: this.#barraVisivel,
       congelado: !!aba && (aba.congelarLinhas > 0 || aba.congelarColunas > 0),
       temSelecao: this.#sel !== null,
+      escuro: this.#nomeTema === "escuro",
     });
   }
 
@@ -489,7 +530,7 @@ export class VisualizadorPlanilha {
     const ctx = this.#canvas.getContext("2d");
     if (!ctx) return;
     ctx.setTransform(dpr * z, 0, 0, dpr * z, 0, 0);
-    ctx.fillStyle = "#fff";
+    ctx.fillStyle = this.#t.fundo;
     ctx.fillRect(0, 0, w, h);
     if (!aba || !planilha) return;
 
@@ -527,7 +568,7 @@ export class VisualizadorPlanilha {
     }
 
     // linhas de separação dos painéis congelados
-    ctx.strokeStyle = "#999";
+    ctx.strokeStyle = this.#t.separador;
     ctx.lineWidth = 1;
     if (fc > 0) this.#linha(ctx, this.#lc + x[fc]!, this.#ac, this.#lc + x[fc]!, h);
     if (fr > 0) this.#linha(ctx, this.#lc, this.#ac + y[fr]!, w, this.#ac + y[fr]!);
@@ -586,7 +627,7 @@ export class VisualizadorPlanilha {
 
     // 2) grade (só onde não há fundo próprio)
     if (this.#grade ?? aba.mostrarGrade) {
-      ctx.strokeStyle = COR_GRADE;
+      ctx.strokeStyle = this.#t.grade;
       ctx.lineWidth = 1;
       ctx.beginPath();
       for (let c = c1; c <= c2 + 1; c++) {
@@ -604,7 +645,7 @@ export class VisualizadorPlanilha {
       for (const m of aba.mesclagens) {
         const r = retangulo(m.l1, m.c1);
         const cel = aba.celulas.get(chave(m.l1, m.c1));
-        ctx.fillStyle = (cel && estilos[cel.estilo]?.fundo) || "#fff";
+        ctx.fillStyle = (cel && estilos[cel.estilo]?.fundo) || this.#t.fundo;
         ctx.fillRect(r.x + 1, r.y + 1, r.w - 1, r.h - 1);
       }
     }
@@ -636,6 +677,13 @@ export class VisualizadorPlanilha {
     }
     void alt;
     void alturaVisivel;
+  }
+
+  /** Cor do texto: a do arquivo; se for "automática", preta no claro e clara no escuro (ou a que contrasta com o fundo da célula). */
+  #corDoTexto(est: Estilo): string {
+    if (!est.corAutomatica) return est.fundo ? est.cor : legivelNoFundo(est.cor, this.#t.fundo);
+    if (est.fundo) return corContraste(est.fundo);
+    return this.#t.textoAuto;
   }
 
   #borda(ctx: CanvasRenderingContext2D, b: { estilo: string; cor: string }, x1: number, y1: number, x2: number, y2: number): void {
@@ -673,7 +721,7 @@ export class VisualizadorPlanilha {
   ): void {
     const tam = est.tamanho * PX;
     ctx.font = fonteCss(est);
-    ctx.fillStyle = cel.erro ? "#c00" : est.cor;
+    ctx.fillStyle = cel.erro ? (this.#nomeTema === "escuro" ? "#ff6b6b" : "#c00") : this.#corDoTexto(est);
     ctx.textBaseline = "alphabetic";
     const ehNumero = typeof cel.valor === "number";
     const h = est.alinhamentoH === "general" ? (ehNumero ? "right" : typeof cel.valor === "boolean" || cel.erro ? "center" : "left") : est.alinhamentoH;
@@ -730,9 +778,9 @@ export class VisualizadorPlanilha {
     ctx.textBaseline = "middle";
 
     // faixa de cima (colunas)
-    ctx.fillStyle = COR_CAB;
+    ctx.fillStyle = this.#t.cab;
     ctx.fillRect(0, 0, w, this.#ac);
-    ctx.strokeStyle = "#c8c8c8";
+    ctx.strokeStyle = this.#t.cabLinha;
     const colunas = [...Array.from({ length: fc }, (_, i) => i), ...Array.from({ length: Math.max(0, colFim - colIni + 1) }, (_, i) => colIni + i)];
     for (const c of colunas) {
       const cx = fx(c);
@@ -740,15 +788,15 @@ export class VisualizadorPlanilha {
       if (cw === 0 || (c >= fc && cx < this.#lc + x[fc]!)) continue;
       const ativo = sel?.c === c;
       if (ativo) {
-        ctx.fillStyle = "#d3e8dc";
+        ctx.fillStyle = this.#t.cabAtivo;
         ctx.fillRect(cx, 0, cw, this.#ac);
       }
-      ctx.fillStyle = ativo ? COR_SELECAO : COR_CAB_TEXTO;
+      ctx.fillStyle = ativo ? this.#t.selecao : this.#t.cabTexto;
       ctx.fillText(indiceParaColuna(c), cx + cw / 2, this.#ac / 2 + 1);
       this.#linha(ctx, cx + cw, 0, cx + cw, this.#ac);
     }
     // faixa da esquerda (linhas)
-    ctx.fillStyle = COR_CAB;
+    ctx.fillStyle = this.#t.cab;
     ctx.fillRect(0, this.#ac, this.#lc, h);
     const linhas = [...Array.from({ length: fr }, (_, i) => i), ...Array.from({ length: Math.max(0, linFim - linIni + 1) }, (_, i) => linIni + i)];
     for (const l of linhas) {
@@ -757,15 +805,15 @@ export class VisualizadorPlanilha {
       if (lh === 0 || (l >= fr && ly < this.#ac + y[fr]!)) continue;
       const ativo = sel?.l === l;
       if (ativo) {
-        ctx.fillStyle = "#d3e8dc";
+        ctx.fillStyle = this.#t.cabAtivo;
         ctx.fillRect(0, ly, this.#lc, lh);
       }
-      ctx.fillStyle = ativo ? COR_SELECAO : COR_CAB_TEXTO;
+      ctx.fillStyle = ativo ? this.#t.selecao : this.#t.cabTexto;
       ctx.fillText(String(l + 1), this.#lc / 2, ly + lh / 2 + 1);
       this.#linha(ctx, 0, ly + lh, this.#lc, ly + lh);
     }
     // canto
-    ctx.fillStyle = COR_CAB;
+    ctx.fillStyle = this.#t.cab;
     ctx.fillRect(0, 0, this.#lc, this.#ac);
     this.#linha(ctx, 0, this.#ac, w, this.#ac);
     this.#linha(ctx, this.#lc, 0, this.#lc, h);
@@ -784,7 +832,7 @@ export class VisualizadorPlanilha {
     ctx.beginPath();
     ctx.rect(this.#lc, this.#ac, this.#cw, this.#ch);
     ctx.clip();
-    ctx.strokeStyle = COR_SELECAO;
+    ctx.strokeStyle = this.#t.selecao;
     ctx.lineWidth = 2;
     ctx.strokeRect(fx(c) + 0.5, fy(l) + 0.5, x[cf + 1]! - x[c]!, y[lf + 1]! - y[l]!);
     ctx.restore();

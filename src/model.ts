@@ -13,6 +13,8 @@ export interface Estilo {
   fonte: string;
   tamanho: number; // pontos
   cor: string; // #rrggbb
+  /** O arquivo não definiu cor para a fonte ("automática"): o tema escolhe. */
+  corAutomatica: boolean;
   fundo: string | null;
   alinhamentoH: "general" | "left" | "center" | "right" | "justify" | "fill";
   alinhamentoV: "top" | "center" | "bottom";

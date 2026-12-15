@@ -32,16 +32,36 @@ Com `faixa: true`, o visualizador mostra uma faixa como a do Excel, com as abas 
 Tudo também está disponível por código: `definirZoom`, `alternarGrade`, `alternarCabecalhos`,
 `alternarBarraDeFormula`, `alternarCongelar`, `copiarSelecao`, `ajustarColunas` e `ajustarLinhas`.
 
+## Tema escuro e tela de carregamento
+
+`tema: "claro" | "escuro" | "auto"` (o `auto` segue o sistema). Na faixa, **Exibir → Aparência → Tema escuro** alterna na hora.
+No escuro, o texto "automático" do arquivo fica claro, textos de cor escura são clareados até ficarem legíveis, e as
+células com fundo colorido mantêm o texto que contrasta com o fundo.
+
+![Tema escuro](docs/tema-escuro.png)
+
+Ao abrir um arquivo aparece uma tela de carregamento (logo, texto e barra), no estilo do oasis-editor, e dá para personalizar:
+
+```ts
+new VisualizadorPlanilha(div, {
+  carregando: { rotulo: "Abrindo a planilha…", logo: "/meu-logo.svg", classe: "minha-classe", estilo: { background: "#000" } },
+});               // carregando: false desliga
+v.mostrarCarregando("Baixando…", 0.4); // 0 a 1; sem número, a barra anda sem fim
+v.ocultarCarregando();
+```
+
+![Tela de carregamento](docs/carregando.png)
+
 ## Uso
 
 ```ts
 import { VisualizadorPlanilha } from "planilha";
 
 const v = new VisualizadorPlanilha(document.getElementById("grade")!);
-v.abrir(await arquivo.arrayBuffer()); // bytes de um .xlsx
+await v.abrir(await arquivo.arrayBuffer()); // bytes de um .xlsx (assíncrono: mostra o carregamento)
 ```
 
-Só precisa de uma `div` com altura definida. Opções: `barraDeFormula` e `abas` (ligadas por padrão), `faixa` (desligada por padrão),
+Só precisa de uma `div` com altura definida. Opções: `barraDeFormula` e `abas` (ligadas por padrão), `faixa` (desligada por padrão), `tema`, `carregando`,
 `regiao` (`PT_BR` ou `EN_US`, para separador decimal, meses e dias) e `maxCelulas`.
 
 Para só ler os dados, sem tela: `lerXlsx(bytes)` devolve as abas, as células (valor e texto já formatado) e os estilos.

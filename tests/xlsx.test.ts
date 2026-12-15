@@ -21,7 +21,10 @@ describe("lerXlsx", () => {
   });
   it("resolve estilo: fonte, cor, fundo, borda, alinhamento", () => {
     const e = p.estilos[aba.celulas.get(chave(0, 3))!.estilo]!;
-    expect(e).toMatchObject({ negrito: true, tamanho: 14, fonte: "Arial", cor: "#FF0000", fundo: "#00FF00", alinhamentoH: "center", quebra: true });
+    expect(e).toMatchObject({ negrito: true, tamanho: 14, fonte: "Arial", cor: "#FF0000", fundo: "#00FF00", alinhamentoH: "center", quebra: true, corAutomatica: false });
+    expect(p.estilos[0]!.corAutomatica).toBe(true);
+    expect(p.estilos[4]!.corAutomatica).toBe(true); // fonte "Texto 1" do tema conta como automática
+    expect(p.estilos[2]!.corAutomatica).toBe(false);
     expect(e.bordas.baixo?.estilo).toBe("thin");
   });
   it("lê larguras, alturas, mesclagens, congelamento e grade", () => {

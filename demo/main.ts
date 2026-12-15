@@ -1,8 +1,12 @@
 /// <reference types="vite/client" />
-import { VisualizadorPlanilha } from "../src/index";
+import { VisualizadorPlanilha, type OpcaoTema } from "../src/index";
 
 const grade = document.getElementById("grade")!;
-const v = new VisualizadorPlanilha(grade, { faixa: new URLSearchParams(location.search).get("faixa") !== "0" });
+const params = new URLSearchParams(location.search);
+const v = new VisualizadorPlanilha(grade, {
+  faixa: params.get("faixa") !== "0",
+  tema: (params.get("tema") as OpcaoTema | null) ?? "auto",
+});
 
 async function abrirArquivo(f: File): Promise<void> {
   try {
@@ -25,6 +29,8 @@ grade.addEventListener("drop", (e) => {
 });
 
 // Já abre com o exemplo para a página não nascer vazia.
-void fetch(`${import.meta.env.BASE_URL}vendas.xlsx`)
+v.mostrarCarregando("Baixando o exemplo…");
+fetch(`${import.meta.env.BASE_URL}vendas.xlsx`)
   .then((r) => r.arrayBuffer())
-  .then((b) => v.abrir(b));
+  .then((b) => v.abrir(b))
+  .catch(() => v.ocultarCarregando());

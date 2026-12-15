@@ -12,7 +12,7 @@ export interface OpcoesLeitura {
 
 const ESTILO_PADRAO: Estilo = {
   negrito: false, italico: false, sublinhado: false, tachado: false,
-  fonte: "Calibri", tamanho: 11, cor: "#000000", fundo: null,
+  fonte: "Calibri", tamanho: 11, cor: "#000000", corAutomatica: true, fundo: null,
   alinhamentoH: "general", alinhamentoV: "bottom", quebra: false, formato: "General", bordas: {},
 };
 
@@ -44,6 +44,8 @@ function lerEstilos(xml: string | null, tema: string[]): Estilo[] {
     tamanho: Number(attr(primeiro(f.miolo, "sz"), "val") ?? 11),
     nome: attr(primeiro(f.miolo, "name"), "val") ?? "Calibri",
     cor: corDe(primeiro(f.miolo, "color"), tema),
+    // "Texto 1" do tema (ou cor automática) é a cor padrão: o tema claro/escuro é quem decide.
+    automatica: ((c) => !c || attr(c, "auto") === "1" || (attr(c, "theme") === "1" && !attr(c, "tint")))(primeiro(f.miolo, "color")),
   }));
 
   const fundos = els(primeiro(xml, "fills")?.miolo ?? "", "fill").map((f) => {
@@ -76,6 +78,7 @@ function lerEstilos(xml: string | null, tema: string[]): Estilo[] {
       fonte: fonte?.nome ?? "Calibri",
       tamanho: fonte?.tamanho ?? 11,
       cor: fonte?.cor ?? "#000000",
+      corAutomatica: fonte?.automatica ?? true,
       fundo: fundos[Number(attr(xf, "fillId") ?? 0)] ?? null,
       alinhamentoH: h === "left" || h === "center" || h === "right" || h === "justify" || h === "fill" ? h : h === "centerContinuous" ? "center" : "general",
       alinhamentoV: v === "top" ? "top" : v === "center" ? "center" : "bottom",
