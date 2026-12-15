@@ -184,6 +184,8 @@ function lerAba(nome: string, xml: string, compartilhadas: string[], estilos: Es
       if (++total > maxCelulas) return aba;
       const cel: Celula = { valor, texto: "", estilo };
       if (erro) cel.erro = true;
+      const f = primeiro(c.miolo, "f")?.miolo;
+      if (f) cel.formula = decodificar(f);
       cel.texto = erro ? String(valor) : formatarValor(valor, estilos[estilo]?.formato ?? "General", regiao);
       aba.celulas.set(chave(pos.l, pos.c), cel);
     }

@@ -6,3 +6,7 @@ export { formatarValor, PT_BR, EN_US, type Regiao } from "./numfmt";
 export type { Planilha, Aba, Celula, Estilo } from "./model";
 export { TEMAS, resolverTema, corContraste, type Tema, type NomeTema, type OpcaoTema } from "./tema";
 export type { OpcoesCarregando } from "./carregando";
+export { escreverXlsx } from "./escrever";
+export { interpretar, Historico, serialDeData } from "./edicao";
+export { paraTSV, deTSV } from "./colar";
+export type { Intervalo } from "./model";

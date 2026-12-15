@@ -7,7 +7,7 @@ Sem instalar programa, sem servidor: o arquivo é lido e desenhado na própria p
 
 ![Planilha aberta no visualizador](docs/tela.png)
 
-> Projeto em fase inicial (versão 0.x): hoje é um **visualizador**. Edição, fórmulas e gráficos estão no roteiro abaixo.
+> Projeto em fase inicial (versão 0.x): visualiza e **edita** (digitar, formatar, desfazer, colar, salvar `.xlsx`). Fórmulas e gráficos estão no roteiro abaixo.
 
 ## Redimensionar como no Excel
 
@@ -19,6 +19,29 @@ Arraste para mudar o tamanho. Com **duplo clique** na divisa, a coluna (ou a lin
 Se a coluna fica estreita demais para um número, aparece `###`, como no Excel, em vez de dígitos cortados:
 
 ![Coluna estreita mostrando ###](docs/coluna-estreita.png)
+
+## Edição
+
+Com `editavel: true` o visualizador vira um editor básico (por padrão continua só para ver):
+
+- **Selecionar:** clique, arraste, Shift + clique/setas, clique na letra/número para coluna/linha inteira, Ctrl+A. Ctrl+setas pula para a borda dos dados; Home, Ctrl+Home, Ctrl+End, PageUp/PageDown.
+- **Digitar:** comece a digitar numa célula (ou F2 / duplo clique). Enter desce, Tab vai à direita, Esc cancela. Números, datas (`01/02/2024`), porcentagens (`25%`) e verdadeiro/falso são entendidos como no Excel; o formato (pt-BR ou en-US) vem da opção `regiao`.
+- **Desfazer/refazer:** Ctrl+Z / Ctrl+Y, também na faixa. Colar ou formatar muitas células é um passo só.
+- **Copiar, recortar e colar:** Ctrl+C / X / V, com texto separado por tabulações (cola no Excel e vem do Excel).
+- **Formatar:** negrito, itálico, sublinhado, tachado, tamanho, cor da fonte e do fundo, alinhamento, quebra de texto, mesclar, bordas e formato do número (moeda, %, data…).
+- **Estrutura:** inserir e excluir linhas e colunas; limpar.
+- **Salvar:** `salvar()` baixa um `.xlsx` (ou chama `aoSalvar(bytes, nome)`); `exportar()` devolve os bytes. O arquivo gravado abre no Excel/LibreOffice (conferido com openpyxl).
+
+![Edição: seleção de várias células e a faixa de edição](docs/edicao.png)
+
+Limites desta fase (ficam no roteiro): fórmulas digitadas são **guardadas e salvas, mas ainda não calculadas** (a célula mostra `#NOME?`; as fórmulas que já vinham no arquivo mostram o valor salvo); inserir/excluir linhas não reescreve as referências dentro das fórmulas; ao salvar, o que o leitor ainda não entende (gráficos, imagens, formatação condicional, validação de dados) **não é gravado**. Por isso o `salvar` é para planilhas feitas aqui ou simples.
+
+API: `editavel`, `aoAlterar`, `aoSalvar`, `nomeDoArquivo`; métodos `definirCelula`, `colarTexto`, `desfazer`, `refazer`, `salvar`, `exportar`, `selecao`.
+
+## Testes
+
+- `npm test`: 65 testes de lógica (formatos, leitura e gravação do xlsx, edição, histórico, seleção, colar).
+- `npm run e2e`: 42 verificações no navegador de verdade (teclado, mouse, área de transferência, faixa, salvar, só leitura, redimensionar, tema). Precisa do `npm run dev` ligado e de `PLAYWRIGHT_CHROMIUM=/caminho/do/chrome`.
 
 ## Faixa de ferramentas
 
@@ -88,12 +111,14 @@ Para ligar: no repositório, **Settings → Pages → Source: GitHub Actions**.
 - Rolagem, texto que se espalha pelas células vazias, seleção com endereço e conteúdo.
 - Redimensionar colunas e linhas, com ajuste automático por duplo clique.
 - Faixa de ferramentas (Início e Exibir): zoom, grade, cabeçalhos, barra de fórmulas, congelar painéis, copiar.
+- Edição básica: seleção de intervalo, teclado, digitar, desfazer/refazer, copiar/colar, formatação, mesclar, bordas, inserir/excluir linhas e colunas, salvar `.xlsx`.
 
 ## Roteiro (ainda não)
 
-- **Fórmulas**: mostra só o valor salvo no arquivo. Planilha gerada por script, sem esse valor, fica com a célula vazia.
+- **Fórmulas**: ainda sem motor de cálculo; mostra só o valor salvo no arquivo (planilha gerada por script, sem esse valor, fica com a célula vazia) e as digitadas aparecem como `#NOME?`. É a próxima fase.
 - Gráficos, imagens, formatação condicional, sparklines, comentários, hiperlinks, filtros, tabelas dinâmicas.
-- Edição, colar, teclado (setas), seleção de intervalo e as demais abas da faixa (Inserir, Dados…), que dependem de edição.
+- Editar pela barra de fórmulas, preencher arrastando a alça, localizar e substituir, ordenar, filtros e as demais abas da faixa (Inserir, Dados, Fórmulas…).
+- Ao salvar, preservar o que o leitor ainda não entende (gráficos, imagens, formatação condicional).
 - A fonte Calibri não vem com o Linux: lá o texto fica um pouco mais largo e pode ser cortado.
 - O desenho no canvas não tem teste automático (leitor, formatos, texto e redimensionamento têm); foi conferido por captura de tela.
 

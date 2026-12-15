@@ -9,7 +9,8 @@
     "dev": "vite demo",
     "test": "vitest run",
     "typecheck": "tsc --noEmit",
-    "build:demo": "vite build demo --base ./ --outDir ../site --emptyOutDir"
+    "build:demo": "vite build demo --base ./ --outDir ../site --emptyOutDir",
+    "e2e": "node tests/e2e/navegador.mjs"
   },
   "dependencies": {
     "fflate": "^0.8.2"

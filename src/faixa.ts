@@ -2,7 +2,55 @@ import { v } from "./tema";
 
 /** Faixa de opções (como a do Excel) para o visualizador: abas Início e Exibir. Só monta DOM e chama as ações. */
 
+/** Ações de edição: só existem quando o visualizador é aberto com `editavel: true`. */
+export interface AcoesEdicao {
+  desfazer(): void;
+  refazer(): void;
+  salvar(): void;
+  alternar(campo: "negrito" | "italico" | "sublinhado" | "tachado"): void;
+  tamanho(n: number): void;
+  corFonte(cor: string): void;
+  corFundo(cor: string | null): void;
+  alinharH(h: "left" | "center" | "right"): void;
+  quebra(): void;
+  formato(codigo: string): void;
+  mesclar(): void;
+  bordas(tipo: "todas" | "contorno" | "nenhuma"): void;
+  estrutura(acao: "inserirLinha" | "excluirLinha" | "inserirColuna" | "excluirColuna"): void;
+  limpar(): void;
+  /** Depois de usar um controle da faixa, o teclado volta para a grade. */
+  devolverFoco(): void;
+}
+
+export interface EstadoEdicao {
+  podeDesfazer: boolean;
+  podeRefazer: boolean;
+  negrito: boolean;
+  italico: boolean;
+  sublinhado: boolean;
+  tachado: boolean;
+  tamanho: number;
+  alinhamentoH: string;
+  quebra: boolean;
+  formato: string;
+  mesclada: boolean;
+  corFonte: string;
+  corFundo: string;
+}
+
+export const FORMATOS_DA_FAIXA: Array<[string, string]> = [
+  ["Geral", "General"],
+  ["Número", "0.00"],
+  ["Milhar", "#,##0.00"],
+  ["Moeda (R$)", '"R$" #,##0.00'],
+  ["Porcentagem", "0%"],
+  ["Porcentagem 0,00%", "0.00%"],
+  ["Data", "dd/mm/yyyy"],
+  ["Hora", "hh:mm"],
+];
+
 export interface AcoesFaixa {
+  edicao?: AcoesEdicao;
   copiar(): void;
   ajustarColunas(): void;
   ajustarLinhas(): void;
@@ -24,6 +72,7 @@ export interface EstadoFaixa {
   congelado: boolean;
   temSelecao: boolean;
   escuro: boolean;
+  edicao?: EstadoEdicao | undefined;
 }
 
 export interface Faixa {
@@ -45,6 +94,25 @@ function botao(rotulo: string, titulo: string, aoClicar: () => void, opcoes: { m
   b.addEventListener("click", aoClicar);
   if (opcoes.marcavel) b.dataset.marcavel = "1";
   return b;
+}
+
+function seletor(titulo: string, opcoes: Array<[string, string]>, aoMudar: (valor: string) => void): HTMLSelectElement {
+  const s = document.createElement("select");
+  s.title = titulo;
+  Object.assign(s.style, { border: `1px solid ${v("borda")}`, background: v("fundo"), color: v("botaoTexto"), borderRadius: "3px", padding: "4px", font: "inherit", maxWidth: "150px" });
+  for (const [rotulo, valor] of opcoes) s.append(new Option(rotulo, valor));
+  s.addEventListener("change", () => aoMudar(s.value));
+  return s;
+}
+
+function cor(titulo: string, inicial: string, aoMudar: (valor: string) => void): HTMLInputElement {
+  const i = document.createElement("input");
+  i.type = "color";
+  i.title = titulo;
+  i.value = inicial;
+  Object.assign(i.style, { width: "30px", height: "26px", padding: "0", border: `1px solid ${v("borda")}`, background: "transparent", cursor: "pointer" });
+  i.addEventListener("change", () => aoMudar(i.value));
+  return i;
 }
 
 function grupo(titulo: string, ...itens: HTMLElement[]): HTMLElement {
@@ -82,7 +150,60 @@ export function criarFaixa(a: AcoesFaixa): Faixa {
   const bTema = botao("Tema escuro", "Alterna entre o tema claro e o escuro", a.alternarTema, { marcavel: true });
   const bCongelar = botao("Congelar painéis", "Mantém visíveis as linhas acima e as colunas à esquerda da célula selecionada", a.alternarCongelar);
 
-  const painelInicio = [grupo("Área de transferência", bCopiar), grupo("Células", bColunas, bLinhas)];
+  const ed = a.edicao;
+  const ctl: {
+    salvar?: HTMLButtonElement; desfazer?: HTMLButtonElement; refazer?: HTMLButtonElement;
+    n?: HTMLButtonElement; i?: HTMLButtonElement; u?: HTMLButtonElement; t?: HTMLButtonElement;
+    tamanho?: HTMLSelectElement; corFonte?: HTMLInputElement; corFundo?: HTMLInputElement;
+    quebra?: HTMLButtonElement; mesclar?: HTMLButtonElement; formato?: HTMLSelectElement;
+    esq?: HTMLButtonElement; cen?: HTMLButtonElement; dir?: HTMLButtonElement;
+  } = {};
+  const gruposEdicao: HTMLElement[] = [];
+  let gruposFormatar: HTMLElement[] = [];
+  const depois = (f: () => void) => () => {
+    f();
+    ed?.devolverFoco();
+  };
+  if (ed) {
+    ctl.salvar = botao("Salvar .xlsx", "Baixa a planilha como arquivo do Excel (Ctrl+S)", depois(ed.salvar));
+    ctl.desfazer = botao("Desfazer", "Desfaz a última alteração (Ctrl+Z)", depois(ed.desfazer));
+    ctl.refazer = botao("Refazer", "Refaz o que foi desfeito (Ctrl+Y)", depois(ed.refazer));
+    ctl.n = botao("N", "Negrito (Ctrl+B)", depois(() => ed.alternar("negrito")), { marcavel: true });
+    ctl.n.style.fontWeight = "700";
+    ctl.i = botao("I", "Itálico (Ctrl+I)", depois(() => ed.alternar("italico")), { marcavel: true });
+    ctl.i.style.fontStyle = "italic";
+    ctl.u = botao("S", "Sublinhado (Ctrl+U)", depois(() => ed.alternar("sublinhado")), { marcavel: true });
+    ctl.u.style.textDecoration = "underline";
+    ctl.t = botao("T", "Tachado", depois(() => ed.alternar("tachado")), { marcavel: true });
+    ctl.t.style.textDecoration = "line-through";
+    ctl.tamanho = seletor("Tamanho da fonte", [8, 9, 10, 11, 12, 14, 16, 18, 20, 24, 28, 36].map((n) => [String(n), String(n)] as [string, string]), (x) => depois(() => ed.tamanho(Number(x)))());
+    ctl.corFonte = cor("Cor da fonte", "#000000", (c) => depois(() => ed.corFonte(c))());
+    ctl.corFundo = cor("Cor de preenchimento", "#ffffff", (c) => depois(() => ed.corFundo(c))());
+    ctl.esq = botao("⇤", "Alinhar à esquerda", depois(() => ed.alinharH("left")), { marcavel: true });
+    ctl.cen = botao("↔", "Centralizar", depois(() => ed.alinharH("center")), { marcavel: true });
+    ctl.dir = botao("⇥", "Alinhar à direita", depois(() => ed.alinharH("right")), { marcavel: true });
+    ctl.quebra = botao("Quebrar texto", "Quebra o texto em várias linhas dentro da célula", depois(ed.quebra), { marcavel: true });
+    ctl.mesclar = botao("Mesclar", "Une as células selecionadas (ou desfaz a união)", depois(ed.mesclar), { marcavel: true });
+    ctl.formato = seletor("Formato do número", [...FORMATOS_DA_FAIXA, ["Personalizado", "__outro"]], (x) => {
+      if (x !== "__outro") depois(() => ed.formato(x))();
+    });
+    const bordas = seletor("Bordas", [["Bordas…", ""], ["Todas as bordas", "todas"], ["Contorno", "contorno"], ["Sem bordas", "nenhuma"]], (x) => {
+      if (x) depois(() => ed.bordas(x as "todas" | "contorno" | "nenhuma"))();
+      bordas.value = "";
+    });
+    gruposEdicao.push(
+      grupo("Arquivo", ctl.salvar),
+      grupo("Histórico", ctl.desfazer, ctl.refazer),
+    );
+    gruposFormatar = [
+      grupo("Fonte", ctl.n, ctl.i, ctl.u, ctl.t, ctl.tamanho, ctl.corFonte, ctl.corFundo),
+      grupo("Alinhamento", ctl.esq, ctl.cen, ctl.dir, ctl.quebra, ctl.mesclar),
+      grupo("Número", ctl.formato),
+      grupo("Bordas", bordas),
+      grupo("Células", botao("+ Linha", "Insere linha acima da seleção", depois(() => ed.estrutura("inserirLinha"))), botao("− Linha", "Exclui as linhas da seleção", depois(() => ed.estrutura("excluirLinha"))), botao("+ Coluna", "Insere coluna à esquerda da seleção", depois(() => ed.estrutura("inserirColuna"))), botao("− Coluna", "Exclui as colunas da seleção", depois(() => ed.estrutura("excluirColuna"))), botao("Limpar", "Apaga o conteúdo da seleção (Delete)", depois(ed.limpar))),
+    ];
+  }
+  const painelInicio = [...gruposEdicao, grupo("Área de transferência", bCopiar), ...gruposFormatar, grupo(ed ? "Tamanho" : "Células", bColunas, bLinhas)];
   const painelExibir = [grupo("Zoom", bMenos, bZoom, bMais), grupo("Mostrar", bGrade, bCab, bBarra), grupo("Janela", bCongelar), grupo("Aparência", bTema)];
 
   const nomes = ["Início", "Exibir"];
@@ -125,6 +246,32 @@ export function criarFaixa(a: AcoesFaixa): Faixa {
       bCongelar.style.opacity = bCongelar.disabled ? "0.45" : "1";
       bCopiar.disabled = !e.temSelecao;
       bCopiar.style.opacity = bCopiar.disabled ? "0.45" : "1";
+      const x = e.edicao;
+      if (x && ed) {
+        const hab = (b: HTMLButtonElement | undefined, ok: boolean): void => {
+          if (!b) return;
+          b.disabled = !ok;
+          b.style.opacity = ok ? "1" : "0.45";
+        };
+        hab(ctl.desfazer, x.podeDesfazer);
+        hab(ctl.refazer, x.podeRefazer);
+        marcar(ctl.n!, x.negrito);
+        marcar(ctl.i!, x.italico);
+        marcar(ctl.u!, x.sublinhado);
+        marcar(ctl.t!, x.tachado);
+        marcar(ctl.esq!, x.alinhamentoH === "left");
+        marcar(ctl.cen!, x.alinhamentoH === "center");
+        marcar(ctl.dir!, x.alinhamentoH === "right");
+        marcar(ctl.quebra!, x.quebra);
+        marcar(ctl.mesclar!, x.mesclada);
+        ctl.tamanho!.value = String(x.tamanho);
+        if (!Array.from(ctl.tamanho!.options).some((o) => o.value === String(x.tamanho))) ctl.tamanho!.append(new Option(String(x.tamanho), String(x.tamanho)));
+        ctl.tamanho!.value = String(x.tamanho);
+        ctl.formato!.value = FORMATOS_DA_FAIXA.some(([, c]) => c === x.formato) ? x.formato : "__outro";
+        ctl.corFonte!.value = /^#[0-9a-f]{6}$/i.test(x.corFonte) ? x.corFonte.toLowerCase() : "#000000";
+        ctl.corFundo!.value = /^#[0-9a-f]{6}$/i.test(x.corFundo) ? x.corFundo.toLowerCase() : "#ffffff";
+        for (const b of [ctl.n, ctl.i, ctl.u, ctl.t, ctl.esq, ctl.cen, ctl.dir, ctl.quebra, ctl.mesclar]) if (b) b.disabled = !e.temSelecao;
+      }
     },
   };
 }

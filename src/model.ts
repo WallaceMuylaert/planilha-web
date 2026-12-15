@@ -31,6 +31,15 @@ export interface Celula {
   texto: string;
   estilo: number; // índice em Planilha.estilos
   erro?: boolean;
+  /** Fórmula como está no arquivo, sem o "=" (guardada para não se perder ao salvar). */
+  formula?: string;
+}
+
+export interface Intervalo {
+  l1: number;
+  c1: number;
+  l2: number;
+  c2: number;
 }
 
 export interface Mesclagem {

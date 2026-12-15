@@ -1,0 +1,141 @@
+import { strToU8, zipSync } from "fflate";
+import { indiceParaColuna } from "./xlsx";
+import type { Aba, Borda, Estilo, Planilha } from "./model";
+import { FORMATOS_EMBUTIDOS } from "./numfmt";
+
+/** Grava a planilha em .xlsx. Guarda o que o leitor entende: valores, fórmulas, estilos, mesclagens, tamanhos, painéis congelados. */
+
+const NS = 'xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"';
+const NS_R = 'xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"';
+
+export function escaparXml(s: string): string {
+  return s
+    .replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;")
+    // caracteres de controle não existem em XML 1.0
+    // eslint-disable-next-line no-control-regex
+    .replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F]/g, "");
+}
+
+const argb = (cor: string): string => `FF${cor.replace("#", "").toUpperCase().padStart(6, "0").slice(0, 6)}`;
+
+class Pool {
+  readonly itens: string[] = [];
+  readonly #idx = new Map<string, number>();
+  id(xml: string): number {
+    const i = this.#idx.get(xml);
+    if (i !== undefined) return i;
+    this.#idx.set(xml, this.itens.length);
+    this.itens.push(xml);
+    return this.itens.length - 1;
+  }
+}
+
+const IDS_EMBUTIDOS = new Map<string, number>();
+for (const [id, f] of Object.entries(FORMATOS_EMBUTIDOS)) if (!IDS_EMBUTIDOS.has(f)) IDS_EMBUTIDOS.set(f, Number(id));
+
+function xmlFonte(e: Estilo): string {
+  return `<font>${e.negrito ? "<b/>" : ""}${e.italico ? "<i/>" : ""}${e.tachado ? "<strike/>" : ""}${e.sublinhado ? "<u/>" : ""}<sz val="${e.tamanho}"/>${e.corAutomatica ? '<color theme="1"/>' : `<color rgb="${argb(e.cor)}"/>`}<name val="${escaparXml(e.fonte)}"/></font>`;
+}
+
+function xmlBorda(b: Estilo["bordas"]): string {
+  const lado = (nome: string, x: Borda | undefined): string => (x ? `<${nome} style="${escaparXml(x.estilo)}"><color rgb="${argb(x.cor)}"/></${nome}>` : `<${nome}/>`);
+  return `<border>${lado("left", b.esq)}${lado("right", b.dir)}${lado("top", b.cima)}${lado("bottom", b.baixo)}<diagonal/></border>`;
+}
+
+function xmlEstilos(estilos: Estilo[]): string {
+  const fontes = new Pool();
+  const fundos = new Pool();
+  const bordas = new Pool();
+  fundos.id('<fill><patternFill patternType="none"/></fill>');
+  fundos.id('<fill><patternFill patternType="gray125"/></fill>');
+  const formatos = new Map<string, number>();
+  const xfs = (estilos.length ? estilos : [] as Estilo[]).map((e) => {
+    const f = fontes.id(xmlFonte(e));
+    const fu = e.fundo ? fundos.id(`<fill><patternFill patternType="solid"><fgColor rgb="${argb(e.fundo)}"/><bgColor indexed="64"/></patternFill></fill>`) : 0;
+    const b = bordas.id(xmlBorda(e.bordas));
+    let nf = IDS_EMBUTIDOS.get(e.formato) ?? (e.formato === "General" ? 0 : -1);
+    if (nf < 0) {
+      if (!formatos.has(e.formato)) formatos.set(e.formato, 164 + formatos.size);
+      nf = formatos.get(e.formato)!;
+    }
+    const alinha = e.alinhamentoH !== "general" || e.alinhamentoV !== "bottom" || e.quebra;
+    const al = alinha ? `<alignment${e.alinhamentoH !== "general" ? ` horizontal="${e.alinhamentoH}"` : ""}${e.alinhamentoV !== "bottom" ? ` vertical="${e.alinhamentoV}"` : ""}${e.quebra ? ' wrapText="1"' : ""}/>` : "";
+    const attrs = `numFmtId="${nf}" fontId="${f}" fillId="${fu}" borderId="${b}" xfId="0" applyNumberFormat="1" applyFont="1" applyFill="1" applyBorder="1"${alinha ? ' applyAlignment="1"' : ""}`;
+    return al ? `<xf ${attrs}>${al}</xf>` : `<xf ${attrs}/>`;
+  });
+  const nfXml = [...formatos].map(([cod, id]) => `<numFmt numFmtId="${id}" formatCode="${escaparXml(cod)}"/>`).join("");
+  return `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><styleSheet ${NS}>${formatos.size ? `<numFmts count="${formatos.size}">${nfXml}</numFmts>` : ""}<fonts count="${fontes.itens.length}">${fontes.itens.join("")}</fonts><fills count="${fundos.itens.length}">${fundos.itens.join("")}</fills><borders count="${bordas.itens.length}">${bordas.itens.join("")}</borders><cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs><cellXfs count="${xfs.length}">${xfs.join("")}</cellXfs><cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>`;
+}
+
+const larguraEmCaracteres = (px: number): number => Math.round((px / 7) * 1e6) / 1e6;
+
+function xmlAba(aba: Aba, compartilhadas: Map<string, number>, lista: string[]): string {
+  const sst = (t: string): number => {
+    let i = compartilhadas.get(t);
+    if (i === undefined) {
+      i = lista.length;
+      lista.push(t);
+      compartilhadas.set(t, i);
+    }
+    return i;
+  };
+  const porLinha = new Map<number, Array<[number, import("./model").Celula]>>();
+  for (const [k, cel] of aba.celulas) {
+    const [l, c] = k.split(",").map(Number) as [number, number];
+    if (!porLinha.has(l)) porLinha.set(l, []);
+    porLinha.get(l)!.push([c, cel]);
+  }
+  for (const l of aba.alturasLinhas.keys()) if (!porLinha.has(l)) porLinha.set(l, []);
+  for (const l of aba.ocultaLinhas) if (!porLinha.has(l)) porLinha.set(l, []);
+
+  const linhas = [...porLinha.keys()].sort((a, b) => a - b).map((l) => {
+    const ht = aba.alturasLinhas.get(l);
+    const cels = porLinha.get(l)!.sort((a, b) => a[0] - b[0]).map(([c, cel]) => {
+      const ref = `${indiceParaColuna(c)}${l + 1}`;
+      const s = cel.estilo ? ` s="${cel.estilo}"` : "";
+      const f = cel.formula !== undefined ? `<f>${escaparXml(cel.formula)}</f>` : "";
+      const v = cel.valor;
+      if (cel.erro) return `<c r="${ref}"${s} t="e">${f}<v>${escaparXml(String(v ?? "#VALUE!"))}</v></c>`;
+      if (typeof v === "number") return `<c r="${ref}"${s}>${f}<v>${Number.isFinite(v) ? String(v) : "0"}</v></c>`;
+      if (typeof v === "boolean") return `<c r="${ref}"${s} t="b">${f}<v>${v ? 1 : 0}</v></c>`;
+      if (typeof v === "string" && v !== "") return f ? `<c r="${ref}"${s} t="str">${f}<v>${escaparXml(v)}</v></c>` : `<c r="${ref}"${s} t="s"><v>${sst(v)}</v></c>`;
+      return f ? `<c r="${ref}"${s}>${f}</c>` : `<c r="${ref}"${s}/>`;
+    });
+    const attrs = `r="${l + 1}"${ht !== undefined ? ` ht="${ht * 0.75}" customHeight="1"` : ""}${aba.ocultaLinhas.has(l) ? ' hidden="1"' : ""}`;
+    return `<row ${attrs}>${cels.join("")}</row>`;
+  });
+
+  const colunas = new Set<number>([...aba.largurasColunas.keys(), ...aba.ocultaColunas]);
+  const cols = [...colunas].sort((a, b) => a - b).map((c) => {
+    const w = aba.largurasColunas.get(c);
+    return `<col min="${c + 1}" max="${c + 1}" width="${larguraEmCaracteres(w ?? aba.larguraPadrao)}" customWidth="1"${aba.ocultaColunas.has(c) ? ' hidden="1"' : ""}/>`;
+  });
+
+  const congelado = aba.congelarLinhas > 0 || aba.congelarColunas > 0;
+  const topo = `${indiceParaColuna(aba.congelarColunas)}${aba.congelarLinhas + 1}`;
+  const painel = congelado
+    ? `<pane${aba.congelarColunas ? ` xSplit="${aba.congelarColunas}"` : ""}${aba.congelarLinhas ? ` ySplit="${aba.congelarLinhas}"` : ""} topLeftCell="${topo}" activePane="${aba.congelarLinhas && aba.congelarColunas ? "bottomRight" : aba.congelarLinhas ? "bottomLeft" : "topRight"}" state="frozen"/>`
+    : "";
+  const mesclas = aba.mesclagens.map((m) => `<mergeCell ref="${indiceParaColuna(m.c1)}${m.l1 + 1}:${indiceParaColuna(m.c2)}${m.l2 + 1}"/>`);
+
+  return `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><worksheet ${NS} ${NS_R}><sheetViews><sheetView workbookViewId="0"${aba.mostrarGrade ? "" : ' showGridLines="0"'}>${painel}</sheetView></sheetViews><sheetFormatPr defaultRowHeight="${aba.alturaPadrao * 0.75}" defaultColWidth="${larguraEmCaracteres(aba.larguraPadrao)}"/>${cols.length ? `<cols>${cols.join("")}</cols>` : ""}<sheetData>${linhas.join("")}</sheetData>${mesclas.length ? `<mergeCells count="${mesclas.length}">${mesclas.join("")}</mergeCells>` : ""}</worksheet>`;
+}
+
+/** Gera os bytes de um .xlsx. */
+export function escreverXlsx(p: Planilha): Uint8Array {
+  const compartilhadas = new Map<string, number>();
+  const lista: string[] = [];
+  const abas = p.abas.length ? p.abas : [];
+  const arquivos: Record<string, Uint8Array> = {};
+  abas.forEach((a, i) => {
+    arquivos[`xl/worksheets/sheet${i + 1}.xml`] = strToU8(xmlAba(a, compartilhadas, lista));
+  });
+  const sst = lista.map((t) => `<si><t xml:space="preserve">${escaparXml(t)}</t></si>`).join("");
+  arquivos["xl/sharedStrings.xml"] = strToU8(`<?xml version="1.0" encoding="UTF-8" standalone="yes"?><sst ${NS} count="${lista.length}" uniqueCount="${lista.length}">${sst}</sst>`);
+  arquivos["xl/styles.xml"] = strToU8(xmlEstilos(p.estilos));
+  arquivos["xl/workbook.xml"] = strToU8(`<?xml version="1.0" encoding="UTF-8" standalone="yes"?><workbook ${NS} ${NS_R}><bookViews><workbookView/></bookViews><sheets>${abas.map((a, i) => `<sheet name="${escaparXml(a.nome.slice(0, 31))}" sheetId="${i + 1}" r:id="rId${i + 1}"/>`).join("")}</sheets></workbook>`);
+  arquivos["xl/_rels/workbook.xml.rels"] = strToU8(`<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">${abas.map((_, i) => `<Relationship Id="rId${i + 1}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet${i + 1}.xml"/>`).join("")}<Relationship Id="rId${abas.length + 1}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/><Relationship Id="rId${abas.length + 2}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/sharedStrings" Target="sharedStrings.xml"/></Relationships>`);
+  arquivos["_rels/.rels"] = strToU8(`<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/></Relationships>`);
+  arquivos["[Content_Types].xml"] = strToU8(`<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/>${abas.map((_, i) => `<Override PartName="/xl/worksheets/sheet${i + 1}.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>`).join("")}<Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/><Override PartName="/xl/sharedStrings.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sharedStrings+xml"/></Types>`);
+  return zipSync(arquivos);
+}
