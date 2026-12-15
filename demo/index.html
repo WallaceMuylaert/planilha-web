@@ -1,0 +1,21 @@
+<!doctype html>
+<html lang="pt-BR">
+  <head>
+    <meta charset="utf-8" />
+    <title>planilha — demo</title>
+    <style>
+      html, body { margin: 0; height: 100%; font: 14px system-ui, sans-serif; }
+      body { display: flex; flex-direction: column; }
+      header { padding: 8px 12px; background: #107c41; color: #fff; display: flex; gap: 12px; align-items: center; }
+      #grade { flex: 1; min-height: 0; }
+    </style>
+  </head>
+  <body>
+    <header>
+      <strong>planilha</strong>
+      <input id="arquivo" type="file" accept=".xlsx" />
+    </header>
+    <div id="grade"></div>
+    <script type="module" src="./main.ts"></script>
+  </body>
+</html>

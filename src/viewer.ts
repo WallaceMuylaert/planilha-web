@@ -1,0 +1,520 @@
+import { chave, type Aba, type Celula, type Estilo, type Planilha } from "./model";
+import { indiceParaColuna, lerXlsx, type OpcoesLeitura } from "./xlsx";
+
+export interface OpcoesVisualizador extends OpcoesLeitura {
+  /** Mostra a barra com o endereço e o conteúdo da célula selecionada. Padrão: sim. */
+  barraDeFormula?: boolean;
+  /** Mostra as abas embaixo. Padrão: sim. */
+  abas?: boolean;
+}
+
+const LARG_CAB = 46;
+const ALT_CAB = 24;
+const COR_GRADE = "#d4d4d4";
+const COR_CAB = "#f3f3f3";
+const COR_CAB_TEXTO = "#444";
+const COR_SELECAO = "#107c41";
+const PX = 96 / 72;
+
+interface Geometria {
+  x: number[]; // início de cada coluna (px, sem cabeçalho); x[n] = total
+  y: number[];
+}
+
+function acumular(n: number, tam: (i: number) => number): number[] {
+  const out = new Array<number>(n + 1);
+  out[0] = 0;
+  for (let i = 0; i < n; i++) out[i + 1] = out[i]! + tam(i);
+  return out;
+}
+
+/** Primeiro índice i com pos[i+1] > valor. */
+function buscar(pos: number[], valor: number): number {
+  let lo = 0;
+  let hi = pos.length - 2;
+  while (lo < hi) {
+    const mid = (lo + hi) >> 1;
+    if (pos[mid + 1]! > valor) hi = mid;
+    else lo = mid + 1;
+  }
+  return lo;
+}
+
+export class VisualizadorPlanilha {
+  readonly #raiz: HTMLElement;
+  readonly #opcoes: OpcoesVisualizador;
+  readonly #canvas: HTMLCanvasElement;
+  readonly #rolagem: HTMLDivElement;
+  readonly #espaco: HTMLDivElement;
+  readonly #endereco: HTMLSpanElement;
+  readonly #conteudo: HTMLSpanElement;
+  readonly #barraAbas: HTMLDivElement;
+  readonly #observador: ResizeObserver;
+  #planilha: Planilha | null = null;
+  #abaAtual = 0;
+  #geo: Geometria = { x: [0], y: [0] };
+  #sel: { l: number; c: number } | null = null;
+  #quadro = 0;
+
+  constructor(container: HTMLElement, opcoes: OpcoesVisualizador = {}) {
+    this.#opcoes = opcoes;
+    this.#raiz = container;
+    container.replaceChildren();
+    Object.assign(container.style, { display: "flex", flexDirection: "column", overflow: "hidden", background: "#fff", font: "12px system-ui, sans-serif" });
+
+    const barra = document.createElement("div");
+    Object.assign(barra.style, { display: opcoes.barraDeFormula === false ? "none" : "flex", gap: "8px", alignItems: "center", padding: "4px 8px", borderBottom: "1px solid #ddd", background: "#fafafa", color: "#333", minHeight: "24px" });
+    this.#endereco = document.createElement("span");
+    Object.assign(this.#endereco.style, { minWidth: "56px", fontWeight: "600", borderRight: "1px solid #ddd", paddingRight: "8px" });
+    this.#conteudo = document.createElement("span");
+    Object.assign(this.#conteudo.style, { overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", flex: "1" });
+    barra.append(this.#endereco, this.#conteudo);
+
+    const area = document.createElement("div");
+    Object.assign(area.style, { position: "relative", flex: "1", minHeight: "0" });
+    this.#canvas = document.createElement("canvas");
+    Object.assign(this.#canvas.style, { position: "absolute", inset: "0", width: "100%", height: "100%" });
+    this.#rolagem = document.createElement("div");
+    Object.assign(this.#rolagem.style, { position: "absolute", inset: "0", overflow: "auto" });
+    this.#espaco = document.createElement("div");
+    this.#rolagem.append(this.#espaco);
+    area.append(this.#canvas, this.#rolagem);
+
+    this.#barraAbas = document.createElement("div");
+    Object.assign(this.#barraAbas.style, { display: opcoes.abas === false ? "none" : "flex", gap: "2px", padding: "0 6px", borderTop: "1px solid #ddd", background: "#f3f3f3", overflowX: "auto" });
+
+    container.append(barra, area, this.#barraAbas);
+    this.#rolagem.addEventListener("scroll", () => this.#agendar());
+    this.#rolagem.addEventListener("pointerdown", (e) => this.#clicar(e));
+    this.#observador = new ResizeObserver(() => this.#agendar());
+    this.#observador.observe(area);
+  }
+
+  /** Abre a partir dos bytes de um .xlsx. */
+  abrir(bytes: Uint8Array | ArrayBuffer): void {
+    const b = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes);
+    this.definirPlanilha(lerXlsx(b, this.#opcoes));
+  }
+
+  definirPlanilha(p: Planilha): void {
+    this.#planilha = p;
+    this.#abaAtual = 0;
+    this.#montarAbas();
+    this.#trocarAba(0);
+  }
+
+  destruir(): void {
+    this.#observador.disconnect();
+    cancelAnimationFrame(this.#quadro);
+    this.#raiz.replaceChildren();
+  }
+
+  get #aba(): Aba | null {
+    return this.#planilha?.abas[this.#abaAtual] ?? null;
+  }
+
+  #montarAbas(): void {
+    this.#barraAbas.replaceChildren();
+    (this.#planilha?.abas ?? []).forEach((a, i) => {
+      const b = document.createElement("button");
+      b.textContent = a.nome;
+      b.dataset.aba = String(i);
+      Object.assign(b.style, { border: "none", padding: "5px 14px", cursor: "pointer", background: "transparent", color: "#333", font: "inherit" });
+      b.addEventListener("click", () => this.#trocarAba(i));
+      this.#barraAbas.append(b);
+    });
+  }
+
+  #trocarAba(i: number): void {
+    this.#abaAtual = i;
+    const aba = this.#aba;
+    for (const b of Array.from(this.#barraAbas.children) as HTMLElement[]) {
+      const ativa = b.dataset.aba === String(i);
+      b.style.background = ativa ? "#fff" : "transparent";
+      b.style.fontWeight = ativa ? "600" : "400";
+      b.style.color = ativa ? COR_SELECAO : "#333";
+      b.style.borderBottom = ativa ? `2px solid ${COR_SELECAO}` : "2px solid transparent";
+    }
+    this.#sel = null;
+    this.#atualizarBarra();
+    if (aba) {
+      const nl = Math.max(aba.linhas + 20, 60);
+      const nc = Math.max(aba.colunas + 5, 26);
+      this.#geo = {
+        x: acumular(nc, (c) => (aba.ocultaColunas.has(c) ? 0 : (aba.largurasColunas.get(c) ?? aba.larguraPadrao))),
+        y: acumular(nl, (l) => (aba.ocultaLinhas.has(l) ? 0 : (aba.alturasLinhas.get(l) ?? aba.alturaPadrao))),
+      };
+      this.#espaco.style.width = `${LARG_CAB + this.#geo.x[nc]!}px`;
+      this.#espaco.style.height = `${ALT_CAB + this.#geo.y[nl]!}px`;
+    }
+    this.#rolagem.scrollTo(0, 0);
+    this.#agendar();
+  }
+
+  #clicar(e: PointerEvent): void {
+    const aba = this.#aba;
+    if (!aba) return;
+    const r = this.#rolagem.getBoundingClientRect();
+    const px = e.clientX - r.left;
+    const py = e.clientY - r.top;
+    if (px < LARG_CAB || py < ALT_CAB || px > this.#rolagem.clientWidth || py > this.#rolagem.clientHeight) return;
+    const { x, y } = this.#geo;
+    const sx = this.#rolagem.scrollLeft;
+    const sy = this.#rolagem.scrollTop;
+    const fc = aba.congelarColunas;
+    const fr = aba.congelarLinhas;
+    const gx = px - LARG_CAB;
+    const gy = py - ALT_CAB;
+    const c = gx < x[fc]! ? buscar(x, gx) : buscar(x, gx + sx);
+    const l = gy < y[fr]! ? buscar(y, gy) : buscar(y, gy + sy);
+    // Dentro de uma mesclagem, a seleção vai para a célula de origem.
+    const m = aba.mesclagens.find((mm) => l >= mm.l1 && l <= mm.l2 && c >= mm.c1 && c <= mm.c2);
+    this.#sel = m ? { l: m.l1, c: m.c1 } : { l, c };
+    this.#atualizarBarra();
+    this.#agendar();
+  }
+
+  #atualizarBarra(): void {
+    const aba = this.#aba;
+    if (!this.#sel || !aba) {
+      this.#endereco.textContent = "";
+      this.#conteudo.textContent = "";
+      return;
+    }
+    const cel = aba.celulas.get(chave(this.#sel.l, this.#sel.c));
+    this.#endereco.textContent = `${indiceParaColuna(this.#sel.c)}${this.#sel.l + 1}`;
+    this.#conteudo.textContent = cel ? (cel.valor === null ? "" : String(cel.valor)) : "";
+  }
+
+  #agendar(): void {
+    cancelAnimationFrame(this.#quadro);
+    this.#quadro = requestAnimationFrame(() => this.#desenhar());
+  }
+
+  #desenhar(): void {
+    const aba = this.#aba;
+    const planilha = this.#planilha;
+    const area = this.#canvas.parentElement!;
+    const w = area.clientWidth;
+    const h = area.clientHeight;
+    const dpr = window.devicePixelRatio || 1;
+    if (this.#canvas.width !== Math.round(w * dpr) || this.#canvas.height !== Math.round(h * dpr)) {
+      this.#canvas.width = Math.round(w * dpr);
+      this.#canvas.height = Math.round(h * dpr);
+    }
+    const ctx = this.#canvas.getContext("2d");
+    if (!ctx) return;
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.fillStyle = "#fff";
+    ctx.fillRect(0, 0, w, h);
+    if (!aba || !planilha) return;
+
+    const larguraVisivel = this.#rolagem.clientWidth;
+    const alturaVisivel = this.#rolagem.clientHeight;
+    const sx = this.#rolagem.scrollLeft;
+    const sy = this.#rolagem.scrollTop;
+    const { x, y } = this.#geo;
+    const fc = Math.min(aba.congelarColunas, x.length - 1);
+    const fr = Math.min(aba.congelarLinhas, y.length - 1);
+    const nCol = x.length - 1;
+    const nLin = y.length - 1;
+    const fx = (c: number): number => LARG_CAB + x[c]! - (c < fc ? 0 : sx);
+    const fy = (l: number): number => ALT_CAB + y[l]! - (l < fr ? 0 : sy);
+
+    const colIni = buscar(x, x[fc]! + sx);
+    const colFim = Math.min(nCol - 1, buscar(x, sx + larguraVisivel));
+    const linIni = buscar(y, y[fr]! + sy);
+    const linFim = Math.min(nLin - 1, buscar(y, sy + alturaVisivel));
+
+    const quadrantes: Array<{ l1: number; l2: number; c1: number; c2: number; clip: [number, number, number, number] }> = [
+      { l1: linIni, l2: linFim, c1: colIni, c2: colFim, clip: [LARG_CAB + x[fc]!, ALT_CAB + y[fr]!, w, h] },
+    ];
+    if (fc > 0) quadrantes.push({ l1: linIni, l2: linFim, c1: 0, c2: fc - 1, clip: [LARG_CAB, ALT_CAB + y[fr]!, x[fc]!, h] });
+    if (fr > 0) quadrantes.push({ l1: 0, l2: fr - 1, c1: colIni, c2: colFim, clip: [LARG_CAB + x[fc]!, ALT_CAB, w, y[fr]!] });
+    if (fr > 0 && fc > 0) quadrantes.push({ l1: 0, l2: fr - 1, c1: 0, c2: fc - 1, clip: [LARG_CAB, ALT_CAB, x[fc]!, y[fr]!] });
+
+    for (const q of quadrantes) {
+      ctx.save();
+      ctx.beginPath();
+      ctx.rect(q.clip[0], q.clip[1], q.clip[2] - (q.clip[0] === LARG_CAB && q.clip[2] !== w ? 0 : 0), q.clip[3]);
+      ctx.clip();
+      this.#desenharRegiao(ctx, aba, planilha.estilos, q.l1, q.l2, q.c1, q.c2, fx, fy, larguraVisivel, alturaVisivel);
+      ctx.restore();
+    }
+
+    // linhas de separação dos painéis congelados
+    ctx.strokeStyle = "#999";
+    ctx.lineWidth = 1;
+    if (fc > 0) this.#linha(ctx, LARG_CAB + x[fc]!, ALT_CAB, LARG_CAB + x[fc]!, h);
+    if (fr > 0) this.#linha(ctx, LARG_CAB, ALT_CAB + y[fr]!, w, ALT_CAB + y[fr]!);
+
+    this.#desenharCabecalhos(ctx, aba, w, h, fx, fy, colIni, colFim, linIni, linFim, fc, fr);
+    this.#desenharSelecao(ctx, aba, fx, fy);
+  }
+
+  #linha(ctx: CanvasRenderingContext2D, x1: number, y1: number, x2: number, y2: number): void {
+    ctx.beginPath();
+    ctx.moveTo(Math.round(x1) + 0.5, Math.round(y1) + 0.5);
+    ctx.lineTo(Math.round(x2) + 0.5, Math.round(y2) + 0.5);
+    ctx.stroke();
+  }
+
+  #desenharRegiao(
+    ctx: CanvasRenderingContext2D, aba: Aba, estilos: Estilo[], l1: number, l2: number, c1: number, c2: number,
+    fx: (c: number) => number, fy: (l: number) => number, larguraVisivel: number, alturaVisivel: number,
+  ): void {
+    const { x, y } = this.#geo;
+    const larg = (c: number): number => x[c + 1]! - x[c]!;
+    const alt = (l: number): number => y[l + 1]! - y[l]!;
+
+    // 1) fundos
+    const cobertas = new Set<string>();
+    const ancoras = new Map<string, (typeof aba.mesclagens)[number]>();
+    for (const m of aba.mesclagens) {
+      ancoras.set(chave(m.l1, m.c1), m);
+      for (let l = m.l1; l <= m.l2; l++) for (let c = m.c1; c <= m.c2; c++) if (l !== m.l1 || c !== m.c1) cobertas.add(chave(l, c));
+    }
+    const retangulo = (l: number, c: number): { x: number; y: number; w: number; h: number } => {
+      const m = ancoras.get(chave(l, c));
+      const lf = m ? m.l2 : l;
+      const cf = m ? m.c2 : c;
+      return { x: fx(c), y: fy(l), w: x[cf + 1]! - x[c]!, h: y[lf + 1]! - y[l]! };
+    };
+
+    // mesclagens que começam fora da região mas entram nela também precisam ser desenhadas
+    const lista: Array<{ l: number; c: number }> = [];
+    for (let l = l1; l <= l2; l++) for (let c = c1; c <= c2; c++) lista.push({ l, c });
+    for (const m of aba.mesclagens) {
+      const dentro = m.l1 >= l1 && m.l1 <= l2 && m.c1 >= c1 && m.c1 <= c2;
+      if (!dentro && m.l2 >= l1 && m.l1 <= l2 && m.c2 >= c1 && m.c1 <= c2) lista.push({ l: m.l1, c: m.c1 });
+    }
+
+    for (const { l, c } of lista) {
+      if (cobertas.has(chave(l, c))) continue;
+      const cel = aba.celulas.get(chave(l, c));
+      const est = cel ? estilos[cel.estilo] : undefined;
+      if (est?.fundo) {
+        const r = retangulo(l, c);
+        ctx.fillStyle = est.fundo;
+        ctx.fillRect(r.x, r.y, r.w, r.h);
+      }
+    }
+
+    // 2) grade (só onde não há fundo próprio)
+    if (aba.mostrarGrade) {
+      ctx.strokeStyle = COR_GRADE;
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      for (let c = c1; c <= c2 + 1; c++) {
+        const px = Math.round(fx(c)) + 0.5;
+        ctx.moveTo(px, fy(l1));
+        ctx.lineTo(px, fy(l2 + 1));
+      }
+      for (let l = l1; l <= l2 + 1; l++) {
+        const py = Math.round(fy(l)) + 0.5;
+        ctx.moveTo(fx(c1), py);
+        ctx.lineTo(fx(c2 + 1), py);
+      }
+      ctx.stroke();
+      // apaga a grade dentro de mesclagens
+      for (const m of aba.mesclagens) {
+        const r = retangulo(m.l1, m.c1);
+        const cel = aba.celulas.get(chave(m.l1, m.c1));
+        ctx.fillStyle = (cel && estilos[cel.estilo]?.fundo) || "#fff";
+        ctx.fillRect(r.x + 1, r.y + 1, r.w - 1, r.h - 1);
+      }
+    }
+
+    // 3) texto
+    for (const { l, c } of lista) {
+      if (cobertas.has(chave(l, c))) continue;
+      const cel = aba.celulas.get(chave(l, c));
+      if (!cel || cel.texto === "") continue;
+      const est = estilos[cel.estilo];
+      if (!est) continue;
+      const r = retangulo(l, c);
+      this.#texto(ctx, aba, cel, est, r, l, c, !ancoras.has(chave(l, c)), larg, larguraVisivel, fx, c2);
+    }
+
+    // 4) bordas
+    for (const { l, c } of lista) {
+      if (cobertas.has(chave(l, c))) continue;
+      const cel = aba.celulas.get(chave(l, c));
+      const est = cel ? estilos[cel.estilo] : undefined;
+      if (!est) continue;
+      const b = est.bordas;
+      if (!b.esq && !b.dir && !b.cima && !b.baixo) continue;
+      const r = retangulo(l, c);
+      if (b.esq) this.#borda(ctx, b.esq, r.x, r.y, r.x, r.y + r.h);
+      if (b.dir) this.#borda(ctx, b.dir, r.x + r.w, r.y, r.x + r.w, r.y + r.h);
+      if (b.cima) this.#borda(ctx, b.cima, r.x, r.y, r.x + r.w, r.y);
+      if (b.baixo) this.#borda(ctx, b.baixo, r.x, r.y + r.h, r.x + r.w, r.y + r.h);
+    }
+    void alt;
+    void alturaVisivel;
+  }
+
+  #borda(ctx: CanvasRenderingContext2D, b: { estilo: string; cor: string }, x1: number, y1: number, x2: number, y2: number): void {
+    ctx.save();
+    ctx.strokeStyle = b.cor;
+    ctx.lineWidth = b.estilo === "medium" || b.estilo === "mediumDashed" ? 2 : b.estilo === "thick" ? 3 : 1;
+    if (/dash/i.test(b.estilo)) ctx.setLineDash([4, 2]);
+    else if (/dot|hair/i.test(b.estilo)) ctx.setLineDash([1, 2]);
+    const off = ctx.lineWidth % 2 ? 0.5 : 0;
+    if (b.estilo === "double") {
+      const horizontal = y1 === y2;
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      if (horizontal) {
+        ctx.moveTo(x1, Math.round(y1) - 1 + off); ctx.lineTo(x2, Math.round(y1) - 1 + off);
+        ctx.moveTo(x1, Math.round(y1) + 1 + off); ctx.lineTo(x2, Math.round(y1) + 1 + off);
+      } else {
+        ctx.moveTo(Math.round(x1) - 1 + off, y1); ctx.lineTo(Math.round(x1) - 1 + off, y2);
+        ctx.moveTo(Math.round(x1) + 1 + off, y1); ctx.lineTo(Math.round(x1) + 1 + off, y2);
+      }
+      ctx.stroke();
+    } else {
+      ctx.beginPath();
+      ctx.moveTo(Math.round(x1) + off, Math.round(y1) + off);
+      ctx.lineTo(Math.round(x2) + off, Math.round(y2) + off);
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+
+  #texto(
+    ctx: CanvasRenderingContext2D, aba: Aba, cel: Celula, est: Estilo, r: { x: number; y: number; w: number; h: number },
+    l: number, c: number, podeEspalhar: boolean, larg: (c: number) => number, larguraVisivel: number,
+    fx: (c: number) => number, ultimaColuna: number,
+  ): void {
+    const tam = est.tamanho * PX;
+    ctx.font = `${est.italico ? "italic " : ""}${est.negrito ? "bold " : ""}${tam}px "${est.fonte}", Calibri, Arial, sans-serif`;
+    ctx.fillStyle = cel.erro ? "#c00" : est.cor;
+    ctx.textBaseline = "alphabetic";
+    const ehNumero = typeof cel.valor === "number";
+    const h = est.alinhamentoH === "general" ? (ehNumero ? "right" : typeof cel.valor === "boolean" || cel.erro ? "center" : "left") : est.alinhamentoH;
+    const pad = 3;
+    const texto = cel.texto;
+    let largTexto = ctx.measureText(texto).width;
+    let areaX = r.x;
+    let areaW = r.w;
+
+    // Texto que não cabe se espalha pelas células vazias ao lado (como no Excel), se não for número.
+    if (!est.quebra && podeEspalhar && !ehNumero && largTexto + 2 * pad > r.w && (h === "left" || h === "center" || h === "right")) {
+      let extra = 0;
+      let cc = c + 1;
+      while (h === "left" && cc <= ultimaColuna + 60 && fx(cc) < larguraVisivel + LARG_CAB && !aba.celulas.get(chave(l, cc))?.texto && extra + r.w < largTexto + 2 * pad) {
+        extra += larg(cc);
+        cc++;
+      }
+      areaW = r.w + extra;
+    }
+
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(areaX, r.y, areaW, r.h);
+    ctx.clip();
+
+    const linhas: string[] = [];
+    if (est.quebra) {
+      for (const par of texto.split("\n")) {
+        let atual = "";
+        for (const palavra of par.split(" ")) {
+          const tentativa = atual ? `${atual} ${palavra}` : palavra;
+          if (ctx.measureText(tentativa).width > r.w - 2 * pad && atual) {
+            linhas.push(atual);
+            atual = palavra;
+          } else atual = tentativa;
+        }
+        linhas.push(atual);
+      }
+    } else linhas.push(texto.replace(/\n/g, " "));
+
+    const alturaLinha = tam * 1.2;
+    const blocoH = alturaLinha * linhas.length;
+    let yy = est.alinhamentoV === "top" ? r.y + alturaLinha - 3 : est.alinhamentoV === "center" ? r.y + (r.h - blocoH) / 2 + alturaLinha - 3 : r.y + r.h - blocoH + alturaLinha - 3;
+    for (const linha of linhas) {
+      largTexto = ctx.measureText(linha).width;
+      let xx = areaX + pad;
+      if (h === "center") xx = r.x + (r.w - largTexto) / 2;
+      else if (h === "right") xx = r.x + r.w - pad - largTexto;
+      ctx.fillText(linha, xx, yy);
+      if (est.sublinhado) ctx.fillRect(xx, yy + 1.5, largTexto, 1);
+      if (est.tachado) ctx.fillRect(xx, yy - tam * 0.3, largTexto, 1);
+      yy += alturaLinha;
+    }
+    ctx.restore();
+  }
+
+  #desenharCabecalhos(
+    ctx: CanvasRenderingContext2D, aba: Aba, w: number, h: number, fx: (c: number) => number, fy: (l: number) => number,
+    colIni: number, colFim: number, linIni: number, linFim: number, fc: number, fr: number,
+  ): void {
+    const { x, y } = this.#geo;
+    const sel = this.#sel;
+    ctx.save();
+    ctx.font = `11px system-ui, sans-serif`;
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+
+    // faixa de cima (colunas)
+    ctx.fillStyle = COR_CAB;
+    ctx.fillRect(0, 0, w, ALT_CAB);
+    ctx.strokeStyle = "#c8c8c8";
+    const colunas = [...Array.from({ length: fc }, (_, i) => i), ...Array.from({ length: Math.max(0, colFim - colIni + 1) }, (_, i) => colIni + i)];
+    for (const c of colunas) {
+      const cx = fx(c);
+      const cw = x[c + 1]! - x[c]!;
+      if (cw === 0 || (c >= fc && cx < LARG_CAB + x[fc]!)) continue;
+      const ativo = sel?.c === c;
+      if (ativo) {
+        ctx.fillStyle = "#d3e8dc";
+        ctx.fillRect(cx, 0, cw, ALT_CAB);
+      }
+      ctx.fillStyle = ativo ? COR_SELECAO : COR_CAB_TEXTO;
+      ctx.fillText(indiceParaColuna(c), cx + cw / 2, ALT_CAB / 2 + 1);
+      this.#linha(ctx, cx + cw, 0, cx + cw, ALT_CAB);
+    }
+    // faixa da esquerda (linhas)
+    ctx.fillStyle = COR_CAB;
+    ctx.fillRect(0, ALT_CAB, LARG_CAB, h);
+    const linhas = [...Array.from({ length: fr }, (_, i) => i), ...Array.from({ length: Math.max(0, linFim - linIni + 1) }, (_, i) => linIni + i)];
+    for (const l of linhas) {
+      const ly = fy(l);
+      const lh = y[l + 1]! - y[l]!;
+      if (lh === 0 || (l >= fr && ly < ALT_CAB + y[fr]!)) continue;
+      const ativo = sel?.l === l;
+      if (ativo) {
+        ctx.fillStyle = "#d3e8dc";
+        ctx.fillRect(0, ly, LARG_CAB, lh);
+      }
+      ctx.fillStyle = ativo ? COR_SELECAO : COR_CAB_TEXTO;
+      ctx.fillText(String(l + 1), LARG_CAB / 2, ly + lh / 2 + 1);
+      this.#linha(ctx, 0, ly + lh, LARG_CAB, ly + lh);
+    }
+    // canto
+    ctx.fillStyle = COR_CAB;
+    ctx.fillRect(0, 0, LARG_CAB, ALT_CAB);
+    this.#linha(ctx, 0, ALT_CAB, w, ALT_CAB);
+    this.#linha(ctx, LARG_CAB, 0, LARG_CAB, h);
+    ctx.restore();
+    void aba;
+  }
+
+  #desenharSelecao(ctx: CanvasRenderingContext2D, aba: Aba, fx: (c: number) => number, fy: (l: number) => number): void {
+    if (!this.#sel) return;
+    const { l, c } = this.#sel;
+    const { x, y } = this.#geo;
+    const m = aba.mesclagens.find((mm) => mm.l1 === l && mm.c1 === c);
+    const cf = m ? m.c2 : c;
+    const lf = m ? m.l2 : l;
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(LARG_CAB, ALT_CAB, this.#rolagem.clientWidth, this.#rolagem.clientHeight);
+    ctx.clip();
+    ctx.strokeStyle = COR_SELECAO;
+    ctx.lineWidth = 2;
+    ctx.strokeRect(fx(c) + 0.5, fy(l) + 0.5, x[cf + 1]! - x[c]!, y[lf + 1]! - y[l]!);
+    ctx.restore();
+  }
+}
