@@ -20,6 +20,18 @@ Se a coluna fica estreita demais para um número, aparece `###`, como no Excel, 
 
 ![Coluna estreita mostrando ###](docs/coluna-estreita.png)
 
+## Faixa de ferramentas
+
+Com `faixa: true`, o visualizador mostra uma faixa como a do Excel, com as abas **Início** e **Exibir**:
+
+- **Início:** copiar o conteúdo da célula; ajustar a largura de todas as colunas e a altura de todas as linhas ao conteúdo.
+- **Exibir:** zoom (25% a 400%), mostrar ou esconder linhas de grade, cabeçalhos e barra de fórmulas; congelar e descongelar painéis na célula selecionada.
+
+![Faixa de ferramentas, aba Exibir](docs/faixa-exibir.png)
+
+Tudo também está disponível por código: `definirZoom`, `alternarGrade`, `alternarCabecalhos`,
+`alternarBarraDeFormula`, `alternarCongelar`, `copiarSelecao`, `ajustarColunas` e `ajustarLinhas`.
+
 ## Uso
 
 ```ts
@@ -29,7 +41,7 @@ const v = new VisualizadorPlanilha(document.getElementById("grade")!);
 v.abrir(await arquivo.arrayBuffer()); // bytes de um .xlsx
 ```
 
-Só precisa de uma `div` com altura definida. Opções: `barraDeFormula` e `abas` (ambas ligadas por padrão),
+Só precisa de uma `div` com altura definida. Opções: `barraDeFormula` e `abas` (ligadas por padrão), `faixa` (desligada por padrão),
 `regiao` (`PT_BR` ou `EN_US`, para separador decimal, meses e dias) e `maxCelulas`.
 
 Para só ler os dados, sem tela: `lerXlsx(bytes)` devolve as abas, as células (valor e texto já formatado) e os estilos.
@@ -55,12 +67,13 @@ Para ligar: no repositório, **Settings → Pages → Source: GitHub Actions**.
 - Larguras, alturas, linhas e colunas ocultas, mesclagens, painéis congelados, grade ligada/desligada.
 - Rolagem, texto que se espalha pelas células vazias, seleção com endereço e conteúdo.
 - Redimensionar colunas e linhas, com ajuste automático por duplo clique.
+- Faixa de ferramentas (Início e Exibir): zoom, grade, cabeçalhos, barra de fórmulas, congelar painéis, copiar.
 
 ## Roteiro (ainda não)
 
 - **Fórmulas**: mostra só o valor salvo no arquivo. Planilha gerada por script, sem esse valor, fica com a célula vazia.
 - Gráficos, imagens, formatação condicional, sparklines, comentários, hiperlinks, filtros, tabelas dinâmicas.
-- Edição, copiar/colar, teclado (setas), zoom, seleção de intervalo.
+- Edição, colar, teclado (setas), seleção de intervalo e as demais abas da faixa (Inserir, Dados…), que dependem de edição.
 - A fonte Calibri não vem com o Linux: lá o texto fica um pouco mais largo e pode ser cortado.
 - O desenho no canvas não tem teste automático (leitor, formatos, texto e redimensionamento têm); foi conferido por captura de tela.
 
