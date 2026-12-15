@@ -69,6 +69,8 @@ export class VisualizadorPlanilha {
   #lc = LARG_CAB_PADRAO;
   #ac = ALT_CAB_PADRAO;
   #zoom = 1;
+  /** Colunas que a pessoa redimensionou à mão: o texto delas fica na célula, sem se espalhar pelas vizinhas. */
+  readonly #colunasRecolhidas = new WeakMap<Aba, Set<number>>();
   #grade: boolean | null = null;
   #cabecalhos = true;
   #barraVisivel = true;
@@ -246,6 +248,11 @@ export class VisualizadorPlanilha {
       const atual = a.tipo === "col" ? e.clientX : e.clientY;
       const novo = tamanhoArrastado(a.tamanho, (atual - a.inicio) / this.#zoom);
       (a.tipo === "col" ? aba.largurasColunas : aba.alturasLinhas).set(a.indice, novo);
+      if (a.tipo === "col") {
+        const marcadas = this.#colunasRecolhidas.get(aba) ?? new Set<number>();
+        marcadas.add(a.indice);
+        this.#colunasRecolhidas.set(aba, marcadas);
+      }
       this.#montarGeometria(aba);
       this.#agendar();
       return;
@@ -280,6 +287,7 @@ export class VisualizadorPlanilha {
 
   #ajustarColuna(aba: Aba, planilha: Planilha, ctx: CanvasRenderingContext2D, coluna: number): void {
     const ancoras = new Set(aba.mesclagens.map((m) => chave(m.l1, m.c1)));
+    this.#colunasRecolhidas.get(aba)?.delete(coluna);
     const medidas: number[] = [];
     for (const [k, cel] of aba.celulas) {
       const [l, c] = k.split(",").map(Number) as [number, number];
@@ -677,7 +685,7 @@ export class VisualizadorPlanilha {
     let areaW = r.w;
 
     // Texto que não cabe se espalha pelas células vazias ao lado (como no Excel), se não for número.
-    if (!est.quebra && podeEspalhar && !ehNumero && largTexto + 2 * pad > r.w && (h === "left" || h === "center" || h === "right")) {
+    if (!est.quebra && podeEspalhar && !this.#colunasRecolhidas.get(aba)?.has(c) && !ehNumero && largTexto + 2 * pad > r.w && (h === "left" || h === "center" || h === "right")) {
       let extra = 0;
       let cc = c + 1;
       while (h === "left" && cc <= ultimaColuna + 60 && fx(cc) < larguraVisivel + this.#lc && !aba.celulas.get(chave(l, cc))?.texto && extra + r.w < largTexto + 2 * pad) {
