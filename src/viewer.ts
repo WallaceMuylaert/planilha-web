@@ -1,4 +1,5 @@
 import { chave, type Aba, type Celula, type Estilo, type Planilha } from "./model";
+import { quebrarTexto, textoDeNumero } from "./texto";
 import { divisaProxima, larguraIdeal, tamanhoArrastado } from "./redimensionar";
 import { indiceParaColuna, lerXlsx, type OpcoesLeitura } from "./xlsx";
 
@@ -43,23 +44,6 @@ function buscar(pos: number[], valor: number): number {
 
 function fonteCss(est: Estilo): string {
   return `${est.italico ? "italic " : ""}${est.negrito ? "bold " : ""}${est.tamanho * PX}px "${est.fonte}", Calibri, Arial, sans-serif`;
-}
-
-/** Quebra o texto em linhas que cabem na largura (palavra a palavra), respeitando \n. */
-function quebrarTexto(ctx: CanvasRenderingContext2D, texto: string, largura: number): string[] {
-  const linhas: string[] = [];
-  for (const par of texto.split("\n")) {
-    let atual = "";
-    for (const palavra of par.split(" ")) {
-      const tentativa = atual ? `${atual} ${palavra}` : palavra;
-      if (ctx.measureText(tentativa).width > largura && atual) {
-        linhas.push(atual);
-        atual = palavra;
-      } else atual = tentativa;
-    }
-    linhas.push(atual);
-  }
-  return linhas;
 }
 
 export class VisualizadorPlanilha {
@@ -286,7 +270,7 @@ export class VisualizadorPlanilha {
         const est = planilha.estilos[cel.estilo];
         if (!est) continue;
         ctx.font = fonteCss(est);
-        const linhas = est.quebra ? quebrarTexto(ctx, cel.texto, largCol(c) - 6).length : cel.texto.split("\n").length;
+        const linhas = est.quebra ? quebrarTexto((t) => ctx.measureText(t).width, cel.texto, largCol(c) - 6).length : cel.texto.split("\n").length;
         maior = Math.max(maior, Math.ceil(est.tamanho * PX * 1.2 * linhas + 4));
       }
       if (maior === aba.alturaPadrao) aba.alturasLinhas.delete(d.indice);
@@ -539,7 +523,8 @@ export class VisualizadorPlanilha {
     const ehNumero = typeof cel.valor === "number";
     const h = est.alinhamentoH === "general" ? (ehNumero ? "right" : typeof cel.valor === "boolean" || cel.erro ? "center" : "left") : est.alinhamentoH;
     const pad = 3;
-    const texto = cel.texto;
+    const medir = (t: string): number => ctx.measureText(t).width;
+    const texto = ehNumero && !est.quebra ? textoDeNumero(medir, cel.texto, r.w - 2 * pad) : cel.texto;
     let largTexto = ctx.measureText(texto).width;
     let areaX = r.x;
     let areaW = r.w;
@@ -560,7 +545,7 @@ export class VisualizadorPlanilha {
     ctx.rect(areaX, r.y, areaW, r.h);
     ctx.clip();
 
-    const linhas: string[] = est.quebra ? quebrarTexto(ctx, texto, r.w - 2 * pad) : [texto.replace(/\n/g, " ")];
+    const linhas: string[] = est.quebra ? quebrarTexto((t) => ctx.measureText(t).width, texto, r.w - 2 * pad) : [texto.replace(/\n/g, " ")];
 
     const alturaLinha = tam * 1.2;
     const blocoH = alturaLinha * linhas.length;

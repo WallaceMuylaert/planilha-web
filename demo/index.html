@@ -2,18 +2,26 @@
 <html lang="pt-BR">
   <head>
     <meta charset="utf-8" />
-    <title>planilha — demo</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>planilha — visualizador de .xlsx no navegador</title>
     <style>
       html, body { margin: 0; height: 100%; font: 14px system-ui, sans-serif; }
       body { display: flex; flex-direction: column; }
-      header { padding: 8px 12px; background: #107c41; color: #fff; display: flex; gap: 12px; align-items: center; }
-      #grade { flex: 1; min-height: 0; }
+      header { padding: 8px 12px; background: #107c41; color: #fff; display: flex; gap: 12px; align-items: center; flex-wrap: wrap; }
+      header a { color: #fff; }
+      header button, header input { font: inherit; }
+      #grade { flex: 1; min-height: 0; position: relative; }
+      #grade.arrastando::after { content: "Solte o arquivo .xlsx aqui"; position: absolute; inset: 0; display: grid; place-items: center; background: rgba(16,124,65,.15); font-size: 20px; color: #107c41; border: 3px dashed #107c41; }
+      .dica { opacity: .85; font-size: 12px; margin-left: auto; white-space: nowrap; }
     </style>
   </head>
   <body>
     <header>
       <strong>planilha</strong>
-      <input id="arquivo" type="file" accept=".xlsx" />
+      <input id="arquivo" type="file" accept=".xlsx" style="max-width:200px" />
+      <button id="exemplo" type="button">Abrir exemplo</button>
+      <span class="dica">Arraste a divisa do cabeçalho para redimensionar · duplo clique ajusta ·
+        <a href="https://github.com/WallaceMuylaert/planilha-web">GitHub</a></span>
     </header>
     <div id="grade"></div>
     <script type="module" src="./main.ts"></script>
