@@ -18,7 +18,7 @@ export interface Estilo {
   alinhamentoV: "top" | "center" | "bottom";
   quebra: boolean;
   formato: string; // código de formato numérico
-  bordas: { esq?: Borda; dir?: Borda; cima?: Borda; baixo?: Borda };
+  bordas: { esq?: Borda | undefined; dir?: Borda | undefined; cima?: Borda | undefined; baixo?: Borda | undefined };
 }
 
 export type Valor = string | number | boolean | null;

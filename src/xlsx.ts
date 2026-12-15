@@ -67,7 +67,7 @@ function lerEstilos(xml: string | null, tema: string[]): Estilo[] {
     const al = primeiro(xf.miolo, "alignment");
     const h = attr(al, "horizontal");
     const v = attr(al, "vertical");
-    const b: { esq?: Borda; dir?: Borda; cima?: Borda; baixo?: Borda } = bordas[Number(attr(xf, "borderId") ?? 0)] ?? {};
+    const b: { esq?: Borda | undefined; dir?: Borda | undefined; cima?: Borda | undefined; baixo?: Borda | undefined } = bordas[Number(attr(xf, "borderId") ?? 0)] ?? {};
     const est: Estilo = {
       negrito: fonte?.negrito ?? false,
       italico: fonte?.italico ?? false,

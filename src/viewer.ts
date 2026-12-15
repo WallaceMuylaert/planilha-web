@@ -1,4 +1,5 @@
 import { chave, type Aba, type Celula, type Estilo, type Planilha } from "./model";
+import { divisaProxima, larguraIdeal, tamanhoArrastado } from "./redimensionar";
 import { indiceParaColuna, lerXlsx, type OpcoesLeitura } from "./xlsx";
 
 export interface OpcoesVisualizador extends OpcoesLeitura {
@@ -40,6 +41,27 @@ function buscar(pos: number[], valor: number): number {
   return lo;
 }
 
+function fonteCss(est: Estilo): string {
+  return `${est.italico ? "italic " : ""}${est.negrito ? "bold " : ""}${est.tamanho * PX}px "${est.fonte}", Calibri, Arial, sans-serif`;
+}
+
+/** Quebra o texto em linhas que cabem na largura (palavra a palavra), respeitando \n. */
+function quebrarTexto(ctx: CanvasRenderingContext2D, texto: string, largura: number): string[] {
+  const linhas: string[] = [];
+  for (const par of texto.split("\n")) {
+    let atual = "";
+    for (const palavra of par.split(" ")) {
+      const tentativa = atual ? `${atual} ${palavra}` : palavra;
+      if (ctx.measureText(tentativa).width > largura && atual) {
+        linhas.push(atual);
+        atual = palavra;
+      } else atual = tentativa;
+    }
+    linhas.push(atual);
+  }
+  return linhas;
+}
+
 export class VisualizadorPlanilha {
   readonly #raiz: HTMLElement;
   readonly #opcoes: OpcoesVisualizador;
@@ -55,6 +77,7 @@ export class VisualizadorPlanilha {
   #geo: Geometria = { x: [0], y: [0] };
   #sel: { l: number; c: number } | null = null;
   #quadro = 0;
+  #arraste: { tipo: "col" | "lin"; indice: number; inicio: number; tamanho: number } | null = null;
 
   constructor(container: HTMLElement, opcoes: OpcoesVisualizador = {}) {
     this.#opcoes = opcoes;
@@ -85,7 +108,10 @@ export class VisualizadorPlanilha {
 
     container.append(barra, area, this.#barraAbas);
     this.#rolagem.addEventListener("scroll", () => this.#agendar());
-    this.#rolagem.addEventListener("pointerdown", (e) => this.#clicar(e));
+    this.#rolagem.addEventListener("pointerdown", (e) => this.#apertar(e));
+    this.#rolagem.addEventListener("pointermove", (e) => this.#mover(e));
+    this.#rolagem.addEventListener("pointerup", (e) => this.#soltar(e));
+    this.#rolagem.addEventListener("dblclick", (e) => this.#duploClique(e));
     this.#observador = new ResizeObserver(() => this.#agendar());
     this.#observador.observe(area);
   }
@@ -137,17 +163,136 @@ export class VisualizadorPlanilha {
     }
     this.#sel = null;
     this.#atualizarBarra();
-    if (aba) {
-      const nl = Math.max(aba.linhas + 20, 60);
-      const nc = Math.max(aba.colunas + 5, 26);
-      this.#geo = {
-        x: acumular(nc, (c) => (aba.ocultaColunas.has(c) ? 0 : (aba.largurasColunas.get(c) ?? aba.larguraPadrao))),
-        y: acumular(nl, (l) => (aba.ocultaLinhas.has(l) ? 0 : (aba.alturasLinhas.get(l) ?? aba.alturaPadrao))),
-      };
-      this.#espaco.style.width = `${LARG_CAB + this.#geo.x[nc]!}px`;
-      this.#espaco.style.height = `${ALT_CAB + this.#geo.y[nl]!}px`;
-    }
+    if (aba) this.#montarGeometria(aba);
     this.#rolagem.scrollTo(0, 0);
+    this.#agendar();
+  }
+
+  #montarGeometria(aba: Aba): void {
+    const nl = Math.max(aba.linhas + 20, 60);
+    const nc = Math.max(aba.colunas + 5, 26);
+    this.#geo = {
+      x: acumular(nc, (c) => (aba.ocultaColunas.has(c) ? 0 : (aba.largurasColunas.get(c) ?? aba.larguraPadrao))),
+      y: acumular(nl, (l) => (aba.ocultaLinhas.has(l) ? 0 : (aba.alturasLinhas.get(l) ?? aba.alturaPadrao))),
+    };
+    this.#espaco.style.width = `${LARG_CAB + this.#geo.x[nc]!}px`;
+    this.#espaco.style.height = `${ALT_CAB + this.#geo.y[nl]!}px`;
+  }
+
+  /** Divisas visíveis nos cabeçalhos, em px na tela, para achar onde o mouse pode arrastar. */
+  #divisaSob(e: PointerEvent): { tipo: "col" | "lin"; indice: number } | null {
+    const aba = this.#aba;
+    if (!aba) return null;
+    const r = this.#rolagem.getBoundingClientRect();
+    const px = e.clientX - r.left;
+    const py = e.clientY - r.top;
+    if (px < 0 || py < 0 || px > this.#rolagem.clientWidth || py > this.#rolagem.clientHeight) return null;
+    const { x, y } = this.#geo;
+    const sx = this.#rolagem.scrollLeft;
+    const sy = this.#rolagem.scrollTop;
+    const fc = Math.min(aba.congelarColunas, x.length - 1);
+    const fr = Math.min(aba.congelarLinhas, y.length - 1);
+    if (py < ALT_CAB && px >= LARG_CAB) {
+      const bordas: Array<{ indice: number; pos: number; tamanho: number }> = [];
+      for (let c = 0; c < x.length - 1; c++) {
+        const pos = LARG_CAB + x[c + 1]! - (c < fc ? 0 : sx);
+        if (c >= fc && pos < LARG_CAB + x[fc]!) continue;
+        if (pos > px + 20) break;
+        bordas.push({ indice: c, pos, tamanho: x[c + 1]! - x[c]! });
+      }
+      const d = divisaProxima(bordas, px);
+      return d ? { tipo: "col", indice: d.indice } : null;
+    }
+    if (px < LARG_CAB && py >= ALT_CAB) {
+      const bordas: Array<{ indice: number; pos: number; tamanho: number }> = [];
+      for (let l = 0; l < y.length - 1; l++) {
+        const pos = ALT_CAB + y[l + 1]! - (l < fr ? 0 : sy);
+        if (l >= fr && pos < ALT_CAB + y[fr]!) continue;
+        if (pos > py + 20) break;
+        bordas.push({ indice: l, pos, tamanho: y[l + 1]! - y[l]! });
+      }
+      const d = divisaProxima(bordas, py);
+      return d ? { tipo: "lin", indice: d.indice } : null;
+    }
+    return null;
+  }
+
+  #mover(e: PointerEvent): void {
+    const aba = this.#aba;
+    if (this.#arraste && aba) {
+      const a = this.#arraste;
+      const atual = a.tipo === "col" ? e.clientX : e.clientY;
+      const novo = tamanhoArrastado(a.tamanho, atual - a.inicio);
+      (a.tipo === "col" ? aba.largurasColunas : aba.alturasLinhas).set(a.indice, novo);
+      this.#montarGeometria(aba);
+      this.#agendar();
+      return;
+    }
+    const d = this.#divisaSob(e);
+    this.#rolagem.style.cursor = d ? (d.tipo === "col" ? "col-resize" : "row-resize") : "default";
+  }
+
+  #soltar(e: PointerEvent): void {
+    if (!this.#arraste) return;
+    this.#arraste = null;
+    if (this.#rolagem.hasPointerCapture(e.pointerId)) this.#rolagem.releasePointerCapture(e.pointerId);
+  }
+
+  #apertar(e: PointerEvent): void {
+    const aba = this.#aba;
+    const d = this.#divisaSob(e);
+    if (d && aba && e.button === 0) {
+      const { x, y } = this.#geo;
+      this.#arraste = {
+        tipo: d.tipo,
+        indice: d.indice,
+        inicio: d.tipo === "col" ? e.clientX : e.clientY,
+        tamanho: d.tipo === "col" ? x[d.indice + 1]! - x[d.indice]! : y[d.indice + 1]! - y[d.indice]!,
+      };
+      this.#rolagem.setPointerCapture(e.pointerId);
+      e.preventDefault();
+      return;
+    }
+    this.#clicar(e);
+  }
+
+  /** Duplo clique na divisa: ajusta ao conteúdo (como no Excel). */
+  #duploClique(e: MouseEvent): void {
+    const aba = this.#aba;
+    const planilha = this.#planilha;
+    const ctx = this.#canvas.getContext("2d");
+    const d = this.#divisaSob(e as PointerEvent);
+    if (!d || !aba || !planilha || !ctx) return;
+    this.#arraste = null;
+    const ancorasMescladas = new Set(aba.mesclagens.map((m) => chave(m.l1, m.c1)));
+    if (d.tipo === "col") {
+      const medidas: number[] = [];
+      for (const [k, cel] of aba.celulas) {
+        const [l, c] = k.split(",").map(Number) as [number, number];
+        if (c !== d.indice || cel.texto === "" || ancorasMescladas.has(chave(l, c))) continue;
+        const est = planilha.estilos[cel.estilo];
+        if (!est) continue;
+        ctx.font = fonteCss(est);
+        medidas.push(Math.max(...cel.texto.split("\n").map((t) => ctx.measureText(t).width)));
+      }
+      if (medidas.length) aba.largurasColunas.set(d.indice, larguraIdeal(medidas));
+      else aba.largurasColunas.delete(d.indice);
+    } else {
+      const largCol = (c: number): number => aba.largurasColunas.get(c) ?? aba.larguraPadrao;
+      let maior = aba.alturaPadrao;
+      for (const [k, cel] of aba.celulas) {
+        const [l, c] = k.split(",").map(Number) as [number, number];
+        if (l !== d.indice || cel.texto === "" || ancorasMescladas.has(chave(l, c))) continue;
+        const est = planilha.estilos[cel.estilo];
+        if (!est) continue;
+        ctx.font = fonteCss(est);
+        const linhas = est.quebra ? quebrarTexto(ctx, cel.texto, largCol(c) - 6).length : cel.texto.split("\n").length;
+        maior = Math.max(maior, Math.ceil(est.tamanho * PX * 1.2 * linhas + 4));
+      }
+      if (maior === aba.alturaPadrao) aba.alturasLinhas.delete(d.indice);
+      else aba.alturasLinhas.set(d.indice, maior);
+    }
+    this.#montarGeometria(aba);
     this.#agendar();
   }
 
@@ -388,7 +533,7 @@ export class VisualizadorPlanilha {
     fx: (c: number) => number, ultimaColuna: number,
   ): void {
     const tam = est.tamanho * PX;
-    ctx.font = `${est.italico ? "italic " : ""}${est.negrito ? "bold " : ""}${tam}px "${est.fonte}", Calibri, Arial, sans-serif`;
+    ctx.font = fonteCss(est);
     ctx.fillStyle = cel.erro ? "#c00" : est.cor;
     ctx.textBaseline = "alphabetic";
     const ehNumero = typeof cel.valor === "number";
@@ -415,20 +560,7 @@ export class VisualizadorPlanilha {
     ctx.rect(areaX, r.y, areaW, r.h);
     ctx.clip();
 
-    const linhas: string[] = [];
-    if (est.quebra) {
-      for (const par of texto.split("\n")) {
-        let atual = "";
-        for (const palavra of par.split(" ")) {
-          const tentativa = atual ? `${atual} ${palavra}` : palavra;
-          if (ctx.measureText(tentativa).width > r.w - 2 * pad && atual) {
-            linhas.push(atual);
-            atual = palavra;
-          } else atual = tentativa;
-        }
-        linhas.push(atual);
-      }
-    } else linhas.push(texto.replace(/\n/g, " "));
+    const linhas: string[] = est.quebra ? quebrarTexto(ctx, texto, r.w - 2 * pad) : [texto.replace(/\n/g, " ")];
 
     const alturaLinha = tam * 1.2;
     const blocoH = alturaLinha * linhas.length;
