@@ -271,3 +271,21 @@ export function formatarValor(valor: number | string | boolean | null, codigo: s
   if (formatoEhData(secao)) return formatarData(valor, ts, r);
   return formatarNumero(sinal ? valor : -valor, ts, r, sinal);
 }
+
+/** Botões "aumentar/diminuir casas decimais": mexe só nos zeros depois da vírgula do primeiro número do formato. */
+export function ajustarCasasDecimais(codigo: string, delta: 1 | -1): string {
+  if (codigo === "General" || codigo === "") return delta > 0 ? "0.0" : "General";
+  const partes = codigo.split(/("[^"]*")/);
+  for (let i = 0; i < partes.length; i += 2) {
+    const seg = partes[i]!;
+    const m = /([#0?][#0?,]*)(?:\.(0*))?/.exec(seg);
+    if (!m) continue;
+    const casas = m[2]?.length ?? 0;
+    const novas = Math.max(0, Math.min(30, casas + delta));
+    if (novas === casas) return codigo;
+    const troca = `${m[1]}${novas ? `.${"0".repeat(novas)}` : ""}`;
+    partes[i] = seg.slice(0, m.index) + troca + seg.slice(m.index + m[0].length);
+    return partes.join("");
+  }
+  return codigo;
+}

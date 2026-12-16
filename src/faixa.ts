@@ -1,24 +1,40 @@
 import { v } from "./tema";
+import type { TipoGrafico } from "./model";
+import type { TipoRapido } from "./regrasRapidas";
 
-/** Faixa de opções no estilo do Excel: abas, grupos, botões grandes com ícone. Só monta DOM e chama as ações. */
+/** Faixa de opções no estilo do Excel moderno: abas de texto, cartão arredondado, ícones compactos, menus. Só monta DOM e chama as ações. */
+
+export type CampoBooleano = "negrito" | "italico" | "sublinhado" | "tachado";
 
 export interface AcoesEdicao {
   desfazer(): void;
   refazer(): void;
   salvar(): void;
-  alternar(campo: "negrito" | "italico" | "sublinhado" | "tachado"): void;
+  colar(): void;
+  recortar(): void;
+  pincel(): void;
+  alternar(campo: CampoBooleano): void;
+  fonte(nome: string): void;
   tamanho(n: number): void;
+  tamanhoPasso(delta: 1 | -1): void;
   corFonte(cor: string): void;
   corFundo(cor: string | null): void;
   alinharH(h: "left" | "center" | "right"): void;
+  alinharV(a: "top" | "center" | "bottom"): void;
   quebra(): void;
   formato(codigo: string): void;
+  casas(delta: 1 | -1): void;
   mesclar(): void;
   bordas(tipo: "todas" | "contorno" | "nenhuma"): void;
   estrutura(acao: "inserirLinha" | "excluirLinha" | "inserirColuna" | "excluirColuna"): void;
-  limpar(): void;
+  limpar(modo: "tudo" | "conteudo" | "formatos"): void;
   ordenar(crescente: boolean): void;
   preencher(sentido: "baixo" | "direita"): void;
+  autoSoma(): void;
+  grafico(tipo: TipoGrafico): void;
+  imagem(): void;
+  condicional(tipo: TipoRapido): void;
+  limparCondicional(escopo: "selecao" | "planilha"): void;
   ocultar(eixo: "linhas" | "colunas", ocultar: boolean): void;
   /** Depois de usar um controle da faixa, o teclado volta para a grade. */
   devolverFoco(): void;
@@ -31,13 +47,16 @@ export interface EstadoEdicao {
   italico: boolean;
   sublinhado: boolean;
   tachado: boolean;
+  fonte: string;
   tamanho: number;
   alinhamentoH: string;
+  alinhamentoV: string;
   quebra: boolean;
   formato: string;
   mesclada: boolean;
   corFonte: string;
   corFundo: string;
+  pincelAtivo: boolean;
 }
 
 export const FORMATOS_DA_FAIXA: Array<[string, string]> = [
@@ -49,6 +68,13 @@ export const FORMATOS_DA_FAIXA: Array<[string, string]> = [
   ["Porcentagem 0,00%", "0.00%"],
   ["Data", "dd/mm/yyyy"],
   ["Hora", "hh:mm"],
+];
+
+export const FONTES_DA_FAIXA = ["Calibri", "Arial", "Times New Roman", "Courier New", "Verdana", "Georgia", "Tahoma", "Segoe UI", "Roboto", "Cambria", "Trebuchet MS", "Comic Sans MS"];
+export const TAMANHOS_DA_FAIXA = [8, 9, 10, 11, 12, 14, 16, 18, 20, 24, 28, 36, 48, 72];
+export const CORES_DA_FAIXA = [
+  "#000000", "#7F7F7F", "#C00000", "#FF0000", "#FFC000", "#FFFF00", "#92D050", "#00B050", "#00B0F0", "#0070C0", "#002060", "#7030A0",
+  "#FFFFFF", "#D9D9D9", "#F8CBAD", "#FFE699", "#FFF2CC", "#E2EFDA", "#C6E0B4", "#BDD7EE", "#DDEBF7", "#D9E1F2", "#E4DFEC", "#FCE4D6",
 ];
 
 export interface AcoesFaixa {
@@ -84,13 +110,27 @@ export interface Faixa {
 
 /** Ícones (traços de 24x24, estilo contorno). */
 const ICONES: Record<string, string> = {
+  imagem: "M4 5h16v14H4z M4 16l5-5 4 4 3-3 4 4 M15.5 9h.01",
+  condicional: "M4 4h16v16H4z M4 9h16 M4 14h16 M10 4v16 M13 11h5 M13 16.5h3",
+  gColuna: "M4 20h16 M6 20v-8h3v8 M11 20V6h3v14 M16 20v-5h3v5",
+  gBarra: "M4 4v16 M4 6h9v3H4z M4 11h14v3H4z M4 16h6v3H4z",
+  gLinha: "M3 19l5-7 4 3 8-10 M3 4v16h18",
+  gArea: "M3 20V12l5-4 4 3 8-6v15z",
+  gPizza: "M12 3v9h9 M20.5 14A9 9 0 119 3.5",
+  gDispersao: "M3 3v18h18 M8 15h.01 M12 10h.01 M16 13h.01 M18 7h.01 M7 8h.01",
   salvar: "M5 3h11l3 3v15H5z M8 3v6h8V3 M8 21v-7h8v7",
   desfazer: "M9 14L4 9l5-5 M4 9h10a6 6 0 010 12h-3",
   refazer: "M15 14l5-5-5-5 M20 9H10a6 6 0 000 12h3",
   copiar: "M8 8h11v13H8z M5 16V3h11",
+  recortar: "M6 3l12 14 M18 3L6 17 M5 17a2.5 2.5 0 105 0 2.5 2.5 0 10-5 0 M14 17a2.5 2.5 0 105 0 2.5 2.5 0 10-5 0",
+  colar: "M9 4h6v3H9z M7 5H5v16h14V5h-2 M9 12h6 M9 16h6",
+  pincel: "M14 4l6 6-8 8H6v-6z M4 20h6",
   esq: "M4 6h16 M4 10h10 M4 14h16 M4 18h10",
   cen: "M4 6h16 M7 10h10 M4 14h16 M7 18h10",
   dir: "M4 6h16 M10 10h10 M4 14h16 M10 18h10",
+  topo: "M4 4h16 M8 9h8v6H8z",
+  meio: "M4 12h4 M16 12h4 M8 8h8v8H8z",
+  baixo: "M4 20h16 M8 9h8v6H8z",
   quebra: "M4 6h16 M4 12h12a3 3 0 010 6h-4 M14 15l-2 3 2 3",
   mesclar: "M3 5h18v14H3z M12 5v4 M12 15v4 M8 12h8 M10 10l-2 2 2 2 M14 10l2 2-2 2",
   maisLinha: "M3 5h18v7H3z M12 15v6 M9 18h6",
@@ -100,7 +140,7 @@ const ICONES: Record<string, string> = {
   limpar: "M7 21h13 M5 15l9-9 5 5-6 6H8z",
   az: "M4 6h7 M4 12h5 M4 18h3 M16 5v14 M13 16l3 3 3-3",
   za: "M4 6h3 M4 12h5 M4 18h7 M16 5v14 M13 8l3-3 3 3",
-  baixo: "M12 4v14 M7 13l5 5 5-5 M5 21h14",
+  preencherBaixo: "M12 4v14 M7 13l5 5 5-5 M5 21h14",
   direita: "M4 12h14 M13 7l5 5-5 5 M21 5v14",
   congelar: "M3 4h18v16H3z M3 10h18 M9 10v10",
   ocultar: "M3 12s4-7 9-7 9 7 9 7-4 7-9 7-9-7-9-7z M4 4l16 16",
@@ -109,9 +149,12 @@ const ICONES: Record<string, string> = {
   alturas: "M12 4v16 M9 7l3-3 3 3 M9 17l3 3 3-3 M4 12h16",
   grade: "M3 3h18v18H3z M3 9h18 M3 15h18 M9 3v18 M15 3v18",
   cabecalhos: "M3 3h18v18H3z M3 9h18 M9 3v18",
-  zoom: "M11 4a7 7 0 100 14 7 7 0 000-14z M21 21l-5-5",
   tema: "M21 13A9 9 0 1111 3a7 7 0 0010 10z",
   borda: "M4 4h16v16H4z M4 12h16 M12 4v16",
+  balde: "M5 11l6-6 8 8-6 6z M19 16s2 2.5 2 4a2 2 0 01-4 0c0-1.500 2-4 2-4z",
+  seta: "M7 10l5 5 5-5",
+  maisFonte: "M4 18l5-12 5 12 M6 14h6 M17 8v6 M14 11h6",
+  menosFonte: "M4 18l5-12 5 12 M6 14h6 M14 11h6",
 };
 
 function icone(nome: string, tam: number): SVGElement {
@@ -133,34 +176,40 @@ function icone(nome: string, tam: number): SVGElement {
 interface OpcoesBotao {
   icone?: string;
   texto?: string; // glifo de texto no lugar do ícone (N, I, S…)
+  rotulo?: string; // texto ao lado/embaixo
   grande?: boolean;
-  marcavel?: boolean;
+  seta?: boolean;
 }
 
-function botao(rotulo: string, titulo: string, aoClicar: () => void, o: OpcoesBotao = {}): HTMLButtonElement {
+function botao(nome: string, titulo: string, aoClicar: (e: MouseEvent) => void, o: OpcoesBotao = {}): HTMLButtonElement {
   const b = document.createElement("button");
   b.type = "button";
   b.title = titulo;
-  b.setAttribute("aria-label", rotulo);
+  b.setAttribute("aria-label", nome);
   const grande = !!o.grande;
   Object.assign(b.style, {
-    border: "1px solid transparent", background: "transparent", borderRadius: "3px", font: "inherit",
+    border: "1px solid transparent", background: "transparent", borderRadius: "4px", font: "inherit",
     color: v("botaoTexto"), cursor: "pointer", whiteSpace: "nowrap", display: "flex", alignItems: "center", justifyContent: "center",
-    flexDirection: grande ? "column" : "row", gap: grande ? "3px" : "5px", padding: grande ? "4px 8px" : "3px 6px", minWidth: grande ? "52px" : "0",
+    flexDirection: grande ? "column" : "row", gap: grande ? "2px" : "4px", padding: grande ? "4px 8px" : "3px 5px", minWidth: grande ? "46px" : "24px", height: grande ? "" : "24px",
   });
-  if (o.icone) b.append(icone(o.icone, grande ? 26 : 16));
+  if (o.icone) b.append(icone(o.icone, grande ? 28 : 16));
   if (o.texto) {
     const t = document.createElement("span");
     t.textContent = o.texto;
-    t.style.minWidth = "14px";
+    t.style.minWidth = "12px";
     b.append(t);
   }
-  if (rotulo && (grande || !o.icone)) {
+  if (o.rotulo) {
     const r = document.createElement("span");
-    r.textContent = rotulo;
+    r.textContent = o.rotulo;
     r.style.fontSize = grande ? "11px" : "12px";
     r.dataset.rotulo = "1";
-    if (!o.texto) b.append(r);
+    b.append(r);
+  }
+  if (o.seta) {
+    const s = icone("seta", 10);
+    s.style.opacity = "0.7";
+    b.append(s);
   }
   b.addEventListener("mouseenter", () => { if (!b.disabled) b.style.background = v("hover"); });
   b.addEventListener("mouseleave", () => { b.style.background = b.dataset.ativo === "1" ? v("marcado") : "transparent"; });
@@ -168,25 +217,14 @@ function botao(rotulo: string, titulo: string, aoClicar: () => void, o: OpcoesBo
   return b;
 }
 
-function seletor(titulo: string, opcoes: Array<[string, string]>, aoMudar: (valor: string) => void): HTMLSelectElement {
+function seletor(titulo: string, opcoes: Array<[string, string]>, aoMudar: (valor: string) => void, largura = "auto"): HTMLSelectElement {
   const s = document.createElement("select");
   s.title = titulo;
   s.setAttribute("aria-label", titulo);
-  Object.assign(s.style, { border: `1px solid ${v("borda")}`, background: v("fundo"), color: v("botaoTexto"), borderRadius: "3px", padding: "3px", font: "inherit", maxWidth: "150px" });
+  Object.assign(s.style, { border: `1px solid ${v("borda")}`, background: v("fundo"), color: v("botaoTexto"), borderRadius: "4px", padding: "2px 3px", font: "inherit", height: "24px", width: largura, maxWidth: "150px" });
   for (const [rotulo, valor] of opcoes) s.append(new Option(rotulo, valor));
   s.addEventListener("change", () => aoMudar(s.value));
   return s;
-}
-
-function cor(titulo: string, inicial: string, aoMudar: (valor: string) => void): HTMLInputElement {
-  const i = document.createElement("input");
-  i.type = "color";
-  i.title = titulo;
-  i.setAttribute("aria-label", titulo);
-  i.value = inicial;
-  Object.assign(i.style, { width: "28px", height: "24px", padding: "0", border: `1px solid ${v("borda")}`, background: "transparent", cursor: "pointer" });
-  i.addEventListener("change", () => aoMudar(i.value));
-  return i;
 }
 
 const linha = (...itens: HTMLElement[]): HTMLElement => {
@@ -198,31 +236,114 @@ const linha = (...itens: HTMLElement[]): HTMLElement => {
 
 const coluna = (...itens: HTMLElement[]): HTMLElement => {
   const d = document.createElement("div");
-  Object.assign(d.style, { display: "flex", flexDirection: "column", gap: "3px", justifyContent: "center" });
+  Object.assign(d.style, { display: "flex", flexDirection: "column", gap: "4px", justifyContent: "center" });
   d.append(...itens);
   return d;
 };
 
-function grupo(titulo: string, ...itens: HTMLElement[]): HTMLElement {
+function grupo(...itens: HTMLElement[]): HTMLElement {
   const g = document.createElement("div");
-  Object.assign(g.style, { display: "flex", flexDirection: "column", borderRight: `1px solid ${v("borda")}`, padding: "0 8px", justifyContent: "space-between" });
-  const corpo = document.createElement("div");
-  Object.assign(corpo.style, { display: "flex", gap: "4px", alignItems: "stretch", flex: "1" });
-  corpo.append(...itens);
-  const rotulo = document.createElement("div");
-  Object.assign(rotulo.style, { fontSize: "11px", color: v("rotulo"), textAlign: "center", padding: "2px 0", whiteSpace: "nowrap" });
-  rotulo.textContent = titulo;
-  g.append(corpo, rotulo);
+  Object.assign(g.style, { display: "flex", gap: "4px", alignItems: "center", padding: "0 8px", borderRight: `1px solid ${v("borda")}` });
+  g.append(...itens);
   return g;
 }
 
+type ItemMenu = [string, () => void] | "-";
+
 export function criarFaixa(a: AcoesFaixa): Faixa {
   const raiz = document.createElement("div");
-  Object.assign(raiz.style, { background: v("faixaBg"), borderBottom: `1px solid ${v("faixaBorda")}`, font: "12px system-ui, sans-serif", color: v("botaoTexto") });
+  Object.assign(raiz.style, { background: v("faixaBg"), borderBottom: `1px solid ${v("faixaBorda")}`, font: "12px system-ui, sans-serif", color: v("botaoTexto"), padding: "4px 8px 8px" });
   const abas = document.createElement("div");
-  Object.assign(abas.style, { display: "flex", gap: "2px", padding: "2px 8px 0", background: v("faixaAbasBg"), borderBottom: `1px solid ${v("faixaBorda")}` });
-  const corpo = document.createElement("div");
-  Object.assign(corpo.style, { display: "flex", padding: "4px 4px 2px", minHeight: "78px", overflowX: "auto" });
+  Object.assign(abas.style, { display: "flex", gap: "2px", padding: "0 4px 4px" });
+  const cartao = document.createElement("div");
+  Object.assign(cartao.style, { display: "flex", alignItems: "center", padding: "6px 4px", minHeight: "64px", overflowX: "auto", overflowY: "hidden", background: v("fundo"), border: `1px solid ${v("borda")}`, borderRadius: "10px" });
+
+  // ---- menus suspensos
+  let menuAberto: HTMLElement | null = null;
+  const fecharMenu = (): void => {
+    menuAberto?.remove();
+    menuAberto = null;
+  };
+  const abrirPopup = (ancora: HTMLElement, conteudo: HTMLElement): void => {
+    fecharMenu();
+    const r = ancora.getBoundingClientRect();
+    Object.assign(conteudo.style, { position: "fixed", left: `${r.left}px`, top: `${r.bottom + 2}px`, zIndex: "50", background: v("fundo"), border: `1px solid ${v("borda")}`, borderRadius: "6px", boxShadow: "0 4px 14px rgba(0,0,0,.2)", padding: "4px", font: "12px system-ui, sans-serif", color: v("botaoTexto") });
+    raiz.append(conteudo);
+    menuAberto = conteudo;
+    const fora = (e: Event): void => {
+      if (menuAberto && !menuAberto.contains(e.target as Node)) {
+        fecharMenu();
+        document.removeEventListener("pointerdown", fora, true);
+      }
+    };
+    setTimeout(() => document.addEventListener("pointerdown", fora, true), 0);
+  };
+  const menu = (ancora: HTMLElement, itens: ItemMenu[]): void => {
+    const m = document.createElement("div");
+    m.style.minWidth = "170px";
+    for (const it of itens) {
+      if (it === "-") {
+        const s = document.createElement("div");
+        s.style.cssText = `height:1px;margin:4px 0;background:${v("borda")}`;
+        m.append(s);
+        continue;
+      }
+      const b = document.createElement("button");
+      b.type = "button";
+      b.textContent = it[0];
+      Object.assign(b.style, { display: "block", width: "100%", textAlign: "left", border: "none", background: "transparent", color: "inherit", font: "inherit", padding: "5px 10px", borderRadius: "4px", cursor: "pointer" });
+      b.addEventListener("mouseenter", () => (b.style.background = v("hover")));
+      b.addEventListener("mouseleave", () => (b.style.background = "transparent"));
+      b.addEventListener("click", () => {
+        fecharMenu();
+        it[1]();
+        ed?.devolverFoco();
+      });
+      m.append(b);
+    }
+    abrirPopup(ancora, m);
+  };
+  const paleta = (ancora: HTMLElement, aoEscolher: (cor: string | null) => void, semCor: string | null): void => {
+    const m = document.createElement("div");
+    const grade = document.createElement("div");
+    grade.style.cssText = "display:grid;grid-template-columns:repeat(12,18px);gap:3px;padding:4px";
+    for (const c of CORES_DA_FAIXA) {
+      const s = document.createElement("button");
+      s.type = "button";
+      s.title = c;
+      s.style.cssText = `width:18px;height:18px;border:1px solid ${v("borda")};border-radius:3px;background:${c};cursor:pointer;padding:0`;
+      s.addEventListener("click", () => {
+        fecharMenu();
+        aoEscolher(c);
+        ed?.devolverFoco();
+      });
+      grade.append(s);
+    }
+    m.append(grade);
+    if (semCor !== null) {
+      const b = document.createElement("button");
+      b.type = "button";
+      b.textContent = semCor;
+      Object.assign(b.style, { display: "block", width: "100%", textAlign: "left", border: "none", background: "transparent", color: "inherit", font: "inherit", padding: "5px 8px", cursor: "pointer" });
+      b.addEventListener("click", () => {
+        fecharMenu();
+        aoEscolher(null);
+        ed?.devolverFoco();
+      });
+      m.append(b);
+    }
+    const personalizada = document.createElement("input");
+    personalizada.type = "color";
+    personalizada.title = "Outra cor";
+    personalizada.style.cssText = "width:100%;height:24px;border:none;padding:0;margin-top:2px;background:transparent";
+    personalizada.addEventListener("change", () => {
+      fecharMenu();
+      aoEscolher(personalizada.value);
+      ed?.devolverFoco();
+    });
+    m.append(personalizada);
+    abrirPopup(ancora, m);
+  };
 
   const ed = a.edicao;
   const depois = (f: () => void) => () => {
@@ -231,20 +352,22 @@ export function criarFaixa(a: AcoesFaixa): Faixa {
   };
 
   // ---- controles que precisam de estado
-  const bCopiar = botao("Copiar", "Copia a seleção (Ctrl+C)", a.copiar, { icone: "copiar", grande: true });
-  const bColunas = botao("Ajustar colunas", "Ajusta a largura de todas as colunas ao conteúdo", a.ajustarColunas, { icone: "larguras", grande: true });
-  const bLinhas = botao("Ajustar linhas", "Ajusta a altura de todas as linhas ao conteúdo", a.ajustarLinhas, { icone: "alturas", grande: true });
+  const bCopiar = botao("Copiar", "Copia a seleção (Ctrl+C)", a.copiar, { icone: "copiar" });
+  const bColunas = botao("Ajustar colunas", "Ajusta a largura de todas as colunas ao conteúdo", a.ajustarColunas, { icone: "larguras", grande: true, rotulo: "Ajustar colunas" });
+  const bLinhas = botao("Ajustar linhas", "Ajusta a altura de todas as linhas ao conteúdo", a.ajustarLinhas, { icone: "alturas", grande: true, rotulo: "Ajustar linhas" });
   const bMenos = botao("−", "Diminuir zoom", a.zoomMenos, { texto: "−" });
-  const bZoom = botao("100%", "Voltar para 100%", a.zoom100);
+  const bZoom = botao("100%", "Voltar para 100%", a.zoom100, { texto: "100%" });
   bZoom.style.minWidth = "52px";
   const bMais = botao("+", "Aumentar zoom", a.zoomMais, { texto: "+" });
-  const bGrade = botao("Linhas de grade", "Mostra ou esconde as linhas de grade", a.alternarGrade, { icone: "grade", grande: true });
-  const bCab = botao("Cabeçalhos", "Mostra ou esconde as letras das colunas e os números das linhas", a.alternarCabecalhos, { icone: "cabecalhos", grande: true });
-  const bBarra = botao("Barra de fórmulas", "Mostra ou esconde a barra com o conteúdo da célula", a.alternarBarraDeFormula, { texto: "fx", grande: true });
-  const bTema = botao("Tema escuro", "Alterna entre o tema claro e o escuro", a.alternarTema, { icone: "tema", grande: true });
-  const bCongelar = botao("Congelar painéis", "Mantém visíveis as linhas acima e as colunas à esquerda da célula selecionada", a.alternarCongelar, { icone: "congelar", grande: true });
+  const bGrade = botao("Linhas de grade", "Mostra ou esconde as linhas de grade", a.alternarGrade, { icone: "grade", grande: true, rotulo: "Linhas de grade" });
+  const bCab = botao("Cabeçalhos", "Mostra ou esconde as letras das colunas e os números das linhas", a.alternarCabecalhos, { icone: "cabecalhos", grande: true, rotulo: "Cabeçalhos" });
+  const bBarra = botao("Barra de fórmulas", "Mostra ou esconde a barra com o conteúdo da célula", a.alternarBarraDeFormula, { texto: "fx", grande: true, rotulo: "Barra de fórmulas" });
+  const bTema = botao("Tema escuro", "Alterna entre o tema claro e o escuro", a.alternarTema, { icone: "tema", grande: true, rotulo: "Tema escuro" });
+  const bCongelar = botao("Congelar painéis", "Mantém visíveis as linhas acima e as colunas à esquerda da célula selecionada", a.alternarCongelar, { icone: "congelar", grande: true, rotulo: "Congelar painéis" });
 
-  const ctl: Partial<Record<"desfazer" | "refazer" | "n" | "i" | "u" | "t" | "esq" | "cen" | "dir" | "quebra" | "mesclar", HTMLButtonElement>> & { tamanho?: HTMLSelectElement; formato?: HTMLSelectElement; corFonte?: HTMLInputElement; corFundo?: HTMLInputElement } = {};
+  const ctl: Partial<Record<"desfazer" | "refazer" | "n" | "i" | "u" | "t" | "esq" | "cen" | "dir" | "topo" | "meio" | "baixo" | "quebra" | "mesclar" | "pincel", HTMLButtonElement>> & {
+    fonte?: HTMLSelectElement; tamanho?: HTMLSelectElement; formato?: HTMLSelectElement; barraFonte?: HTMLElement; barraFundo?: HTMLElement;
+  } = {};
   const dependemDeSelecao: HTMLButtonElement[] = [];
   const g = (b: HTMLButtonElement): HTMLButtonElement => {
     dependemDeSelecao.push(b);
@@ -253,10 +376,21 @@ export function criarFaixa(a: AcoesFaixa): Faixa {
 
   let inicio: HTMLElement[] = [];
   let dados: HTMLElement[] = [];
+  let inserir: HTMLElement[] = [];
   let layout: HTMLElement[] = [];
   if (ed) {
     ctl.desfazer = botao("Desfazer", "Desfaz a última alteração (Ctrl+Z)", depois(ed.desfazer), { icone: "desfazer" });
     ctl.refazer = botao("Refazer", "Refaz o que foi desfeito (Ctrl+Y)", depois(ed.refazer), { icone: "refazer" });
+    const salvar = botao("Salvar .xlsx", "Baixa a planilha como arquivo do Excel (Ctrl+S)", depois(ed.salvar), { icone: "salvar" });
+    const colar = g(botao("Colar", "Cola o que está na área de transferência (Ctrl+V)", depois(ed.colar), { icone: "colar", grande: true, rotulo: "Colar" }));
+    const recortar = g(botao("Recortar", "Recorta a seleção (Ctrl+X)", depois(ed.recortar), { icone: "recortar" }));
+    ctl.pincel = g(botao("Pincel de formatação", "Copia a formatação da célula e aplica na próxima seleção", depois(ed.pincel), { icone: "pincel" }));
+    dependemDeSelecao.push(bCopiar);
+
+    ctl.fonte = seletor("Fonte", FONTES_DA_FAIXA.map((f) => [f, f] as [string, string]), (x) => depois(() => ed.fonte(x))(), "118px");
+    ctl.tamanho = seletor("Tamanho da fonte", TAMANHOS_DA_FAIXA.map((n) => [String(n), String(n)] as [string, string]), (x) => depois(() => ed.tamanho(Number(x)))(), "52px");
+    const maisF = g(botao("Aumentar fonte", "Aumenta o tamanho da fonte", depois(() => ed.tamanhoPasso(1)), { icone: "maisFonte" }));
+    const menosF = g(botao("Diminuir fonte", "Diminui o tamanho da fonte", depois(() => ed.tamanhoPasso(-1)), { icone: "menosFonte" }));
     ctl.n = g(botao("Negrito", "Negrito (Ctrl+B)", depois(() => ed.alternar("negrito")), { texto: "N" }));
     ctl.n.style.fontWeight = "700";
     ctl.i = g(botao("Itálico", "Itálico (Ctrl+I)", depois(() => ed.alternar("italico")), { texto: "I" }));
@@ -265,84 +399,117 @@ export function criarFaixa(a: AcoesFaixa): Faixa {
     ctl.u.style.textDecoration = "underline";
     ctl.t = g(botao("Tachado", "Tachado", depois(() => ed.alternar("tachado")), { texto: "T" }));
     ctl.t.style.textDecoration = "line-through";
-    ctl.tamanho = seletor("Tamanho da fonte", [8, 9, 10, 11, 12, 14, 16, 18, 20, 24, 28, 36].map((n) => [String(n), String(n)] as [string, string]), (x) => depois(() => ed.tamanho(Number(x)))());
-    ctl.corFonte = cor("Cor da fonte", "#000000", (c) => depois(() => ed.corFonte(c))());
-    ctl.corFundo = cor("Cor de preenchimento", "#ffffff", (c) => depois(() => ed.corFundo(c))());
+    const bBordas = g(botao("Bordas", "Bordas", (e) => menu(e.currentTarget as HTMLElement, [["Todas as bordas", () => ed.bordas("todas")], ["Contorno", () => ed.bordas("contorno")], ["Sem bordas", () => ed.bordas("nenhuma")]]), { icone: "borda", seta: true }));
+    const comBarra = (b: HTMLButtonElement, cor: string): HTMLElement => {
+      const barra = document.createElement("span");
+      barra.style.cssText = `display:block;height:3px;width:16px;background:${cor};border-radius:1px;margin-top:1px`;
+      b.style.flexDirection = "column";
+      b.style.height = "28px";
+      b.style.gap = "0";
+      b.append(barra);
+      return barra;
+    };
+    const bFundo = g(botao("Cor de preenchimento", "Cor de preenchimento", (e) => paleta(e.currentTarget as HTMLElement, (c) => ed.corFundo(c), "Sem preenchimento"), { icone: "balde", seta: false }));
+    ctl.barraFundo = comBarra(bFundo, "#ffff00");
+    const bCorFonte = g(botao("Cor da fonte", "Cor da fonte", (e) => paleta(e.currentTarget as HTMLElement, (c) => c && ed.corFonte(c), null), { texto: "A" }));
+    bCorFonte.style.fontWeight = "700";
+    ctl.barraFonte = comBarra(bCorFonte, "#ff0000");
+
+    ctl.topo = g(botao("Alinhar em cima", "Alinhar em cima", depois(() => ed.alinharV("top")), { icone: "topo" }));
+    ctl.meio = g(botao("Centralizar verticalmente", "Alinhar no meio", depois(() => ed.alinharV("center")), { icone: "meio" }));
+    ctl.baixo = g(botao("Alinhar embaixo", "Alinhar embaixo", depois(() => ed.alinharV("bottom")), { icone: "baixo" }));
+    ctl.quebra = g(botao("Quebrar texto", "Quebra o texto em várias linhas dentro da célula", depois(ed.quebra), { icone: "quebra", rotulo: "Quebrar texto" }));
     ctl.esq = g(botao("Alinhar à esquerda", "Alinhar à esquerda", depois(() => ed.alinharH("left")), { icone: "esq" }));
     ctl.cen = g(botao("Centralizar", "Centralizar", depois(() => ed.alinharH("center")), { icone: "cen" }));
     ctl.dir = g(botao("Alinhar à direita", "Alinhar à direita", depois(() => ed.alinharH("right")), { icone: "dir" }));
-    ctl.quebra = g(botao("Quebrar texto", "Quebra o texto em várias linhas dentro da célula", depois(ed.quebra), { icone: "quebra", grande: true }));
-    ctl.mesclar = g(botao("Mesclar", "Une as células selecionadas (ou desfaz a união)", depois(ed.mesclar), { icone: "mesclar", grande: true }));
+    ctl.mesclar = g(botao("Mesclar", "Une as células selecionadas (ou desfaz a união)", depois(ed.mesclar), { icone: "mesclar", rotulo: "Mesclar e centralizar" }));
+
     ctl.formato = seletor("Formato do número", [...FORMATOS_DA_FAIXA, ["Personalizado", "__outro"]], (x) => {
       if (x !== "__outro") depois(() => ed.formato(x))();
-    });
-    const bordas = seletor("Bordas", [["Bordas…", ""], ["Todas as bordas", "todas"], ["Contorno", "contorno"], ["Sem bordas", "nenhuma"]], (x) => {
-      if (x) depois(() => ed.bordas(x as "todas" | "contorno" | "nenhuma"))();
-      bordas.value = "";
-    });
-    const salvar = botao("Salvar .xlsx", "Baixa a planilha como arquivo do Excel (Ctrl+S)", depois(ed.salvar), { icone: "salvar", grande: true });
-    const mais = (rotulo: string, titulo: string, ic: string, acao: () => void): HTMLButtonElement => g(botao(rotulo, titulo, depois(acao), { icone: ic, grande: true }));
-    const peq = (rotulo: string, titulo: string, ic: string, acao: () => void): HTMLButtonElement => g(botao(rotulo, titulo, depois(acao), { icone: ic }));
+    }, "150px");
+    const moeda = g(botao("Moeda", "Formato de moeda (R$)", depois(() => ed.formato('"R$" #,##0.00')), { texto: "R$" }));
+    const pct = g(botao("Porcentagem", "Estilo de porcentagem", depois(() => ed.formato("0%")), { texto: "%" }));
+    const mil = g(botao("Separador de milhar", "Separador de milhar", depois(() => ed.formato("#,##0.00")), { texto: "," }));
+    const maisC = g(botao("Aumentar casas decimais", "Aumentar casas decimais", depois(() => ed.casas(1)), { texto: "+.0" }));
+    const menosC = g(botao("Diminuir casas decimais", "Diminuir casas decimais", depois(() => ed.casas(-1)), { texto: "−.0" }));
+
+    const mInserir = g(botao("Inserir", "Inserir linhas ou colunas", (e) => menu(e.currentTarget as HTMLElement, [["Inserir linha acima", () => ed.estrutura("inserirLinha")], ["Inserir coluna à esquerda", () => ed.estrutura("inserirColuna")]]), { icone: "maisLinha", rotulo: "Inserir", seta: true }));
+    const mExcluir = g(botao("Excluir", "Excluir linhas ou colunas", (e) => menu(e.currentTarget as HTMLElement, [["Excluir linhas", () => ed.estrutura("excluirLinha")], ["Excluir colunas", () => ed.estrutura("excluirColuna")]]), { icone: "menosLinha", rotulo: "Excluir", seta: true }));
+    const mFormato = g(botao("Formatar", "Tamanho, ocultar e reexibir", (e) => menu(e.currentTarget as HTMLElement, [["Ajustar largura das colunas", a.ajustarColunas], ["Ajustar altura das linhas", a.ajustarLinhas], "-", ["Ocultar linhas", () => ed.ocultar("linhas", true)], ["Reexibir linhas", () => ed.ocultar("linhas", false)], ["Ocultar colunas", () => ed.ocultar("colunas", true)], ["Reexibir colunas", () => ed.ocultar("colunas", false)]]), { icone: "larguras", rotulo: "Formatar", seta: true }));
+
+    const soma = g(botao("Soma automática", "Soma automática (Σ)", depois(ed.autoSoma), { texto: "Σ", seta: false }));
+    soma.style.fontSize = "16px";
+    const mPreencher = g(botao("Preencher", "Preencher para baixo ou à direita", (e) => menu(e.currentTarget as HTMLElement, [["Para baixo (Ctrl+D)", () => ed.preencher("baixo")], ["À direita (Ctrl+R)", () => ed.preencher("direita")]]), { icone: "preencherBaixo", seta: true }));
+    const mLimpar = g(botao("Limpar", "Limpar", (e) => menu(e.currentTarget as HTMLElement, [["Limpar tudo", () => ed.limpar("tudo")], ["Limpar conteúdo (Delete)", () => ed.limpar("conteudo")], ["Limpar formatos", () => ed.limpar("formatos")]]), { icone: "limpar", seta: true }));
+    const mCondicional = g(botao("Formatação condicional", "Realça células conforme o valor", (e) => menu(e.currentTarget as HTMLElement, [
+      ["Maior que…", () => ed.condicional("maior")], ["Menor que…", () => ed.condicional("menor")], ["Entre…", () => ed.condicional("entre")], ["Igual a…", () => ed.condicional("igual")], ["Texto que contém…", () => ed.condicional("contem")], ["Valores duplicados", () => ed.condicional("duplicados")], "-",
+      ["10 maiores", () => ed.condicional("top10")], ["Acima da média", () => ed.condicional("acimaMedia")], "-",
+      ["Barras de dados", () => ed.condicional("barras")], ["Escala de cores", () => ed.condicional("escala")], ["Conjunto de ícones", () => ed.condicional("icones")], "-",
+      ["Limpar regras da seleção", () => ed.limparCondicional("selecao")], ["Limpar regras da planilha", () => ed.limparCondicional("planilha")],
+    ]), { icone: "condicional", seta: true }));
+    const mOrdenar = g(botao("Classificar e filtrar", "Classificar", (e) => menu(e.currentTarget as HTMLElement, [["Classificar de A a Z", () => ed.ordenar(true)], ["Classificar de Z a A", () => ed.ordenar(false)]]), { icone: "az", rotulo: "Classificar", grande: true, seta: true }));
 
     inicio = [
-      grupo("Arquivo", salvar),
-      grupo("Desfazer", coluna(ctl.desfazer, ctl.refazer)),
-      grupo("Área de transferência", bCopiar),
-      grupo("Fonte", coluna(linha(ctl.tamanho, ctl.n, ctl.i, ctl.u, ctl.t), linha(ctl.corFonte, ctl.corFundo, bordas))),
-      grupo("Alinhamento", coluna(linha(ctl.esq, ctl.cen, ctl.dir)), ctl.quebra, ctl.mesclar),
-      grupo("Número", coluna(ctl.formato)),
-      grupo("Células",
-        mais("Inserir linha", "Insere linha acima da seleção", "maisLinha", () => ed.estrutura("inserirLinha")),
-        mais("Excluir linha", "Exclui as linhas da seleção", "menosLinha", () => ed.estrutura("excluirLinha")),
-        mais("Inserir coluna", "Insere coluna à esquerda da seleção", "maisColuna", () => ed.estrutura("inserirColuna")),
-        mais("Excluir coluna", "Exclui as colunas da seleção", "menosColuna", () => ed.estrutura("excluirColuna"))),
-      grupo("Edição",
-        mais("Limpar", "Apaga o conteúdo da seleção (Delete)", "limpar", ed.limpar),
-        coluna(peq("Preencher para baixo", "Repete a primeira linha da seleção nas outras (Ctrl+D)", "baixo", () => ed.preencher("baixo")), peq("Preencher à direita", "Repete a primeira coluna da seleção nas outras (Ctrl+R)", "direita", () => ed.preencher("direita")))),
+      grupo(colar, coluna(linha(recortar, bCopiar), linha(ctl.pincel))),
+      grupo(coluna(linha(ctl.fonte, ctl.tamanho, maisF, menosF), linha(ctl.n, ctl.i, ctl.u, ctl.t, bBordas, bFundo, bCorFonte))),
+      grupo(coluna(linha(ctl.topo, ctl.meio, ctl.baixo, ctl.quebra), linha(ctl.esq, ctl.cen, ctl.dir, ctl.mesclar))),
+      grupo(coluna(linha(ctl.formato), linha(moeda, pct, mil, maisC, menosC))),
+      grupo(coluna(mInserir, mExcluir, mFormato)),
+      grupo(coluna(linha(soma, mPreencher), linha(mLimpar, mCondicional)), mOrdenar),
     ];
+    const grandes = (rot: string, titulo: string, ic: string, acao: () => void): HTMLButtonElement => g(botao(rot, titulo, depois(acao), { icone: ic, grande: true, rotulo: rot }));
     dados = [
-      grupo("Classificar e filtrar",
-        mais("Classificar A→Z", "Ordena as linhas da seleção pela coluna da célula ativa, do menor para o maior", "az", () => ed.ordenar(true)),
-        mais("Classificar Z→A", "Ordena as linhas da seleção pela coluna da célula ativa, do maior para o menor", "za", () => ed.ordenar(false))),
-      grupo("Preencher",
-        mais("Para baixo", "Repete a primeira linha da seleção nas outras (Ctrl+D)", "baixo", () => ed.preencher("baixo")),
-        mais("À direita", "Repete a primeira coluna da seleção nas outras (Ctrl+R)", "direita", () => ed.preencher("direita"))),
+      grupo(grandes("Classificar A→Z", "Ordena as linhas da seleção pela coluna da célula ativa, do menor para o maior", "az", () => ed.ordenar(true)), grandes("Classificar Z→A", "Ordena as linhas da seleção pela coluna da célula ativa, do maior para o menor", "za", () => ed.ordenar(false))),
+      grupo(grandes("Para baixo", "Repete a primeira linha da seleção nas outras (Ctrl+D)", "preencherBaixo", () => ed.preencher("baixo")), grandes("À direita", "Repete a primeira coluna da seleção nas outras (Ctrl+R)", "direita", () => ed.preencher("direita"))),
+    ];
+    inserir = [
+      grupo(grandes("Imagem", "Insere uma imagem do computador na célula ativa", "imagem", () => ed.imagem())),
+      grupo(
+        grandes("Colunas", "Gráfico de colunas com os dados selecionados", "gColuna", () => ed.grafico("coluna")),
+        grandes("Barras", "Gráfico de barras com os dados selecionados", "gBarra", () => ed.grafico("barra")),
+        grandes("Linhas", "Gráfico de linhas com os dados selecionados", "gLinha", () => ed.grafico("linha")),
+        grandes("Áreas", "Gráfico de áreas com os dados selecionados", "gArea", () => ed.grafico("area")),
+        grandes("Pizza", "Gráfico de pizza com os dados selecionados", "gPizza", () => ed.grafico("pizza")),
+        grandes("Dispersão", "Gráfico de dispersão (X e Y) com os dados selecionados", "gDispersao", () => ed.grafico("dispersao")),
+      ),
     ];
     layout = [
-      grupo("Linhas e colunas",
-        mais("Ocultar linhas", "Esconde as linhas da seleção", "ocultar", () => ed.ocultar("linhas", true)),
-        mais("Reexibir linhas", "Mostra as linhas ocultas ao redor da seleção", "reexibir", () => ed.ocultar("linhas", false)),
-        mais("Ocultar colunas", "Esconde as colunas da seleção", "ocultar", () => ed.ocultar("colunas", true)),
-        mais("Reexibir colunas", "Mostra as colunas ocultas ao redor da seleção", "reexibir", () => ed.ocultar("colunas", false))),
+      grupo(grandes("Ocultar linhas", "Esconde as linhas da seleção", "ocultar", () => ed.ocultar("linhas", true)), grandes("Reexibir linhas", "Mostra as linhas ocultas ao redor da seleção", "reexibir", () => ed.ocultar("linhas", false)), grandes("Ocultar colunas", "Esconde as colunas da seleção", "ocultar", () => ed.ocultar("colunas", true)), grandes("Reexibir colunas", "Mostra as colunas ocultas ao redor da seleção", "reexibir", () => ed.ocultar("colunas", false))),
     ];
-  } else inicio = [grupo("Área de transferência", bCopiar)];
+    // "Salvar" fica no começo do Início, antes do restante
+    inicio.unshift(grupo(salvar, coluna(ctl.desfazer, ctl.refazer)));
+  } else inicio = [grupo(bCopiar)];
 
-  layout = [grupo("Janela", bCongelar), grupo("Tamanho", bColunas, bLinhas), ...layout];
-  const exibir = [grupo("Zoom", linha(bMenos, bZoom, bMais)), grupo("Mostrar", bGrade, bCab, bBarra), grupo("Aparência", bTema)];
+  layout = [grupo(bCongelar), grupo(bColunas, bLinhas), ...layout];
+  const exibir = [grupo(bMenos, bZoom, bMais), grupo(bGrade, bCab, bBarra), grupo(bTema)];
 
-  const nomes = ["Início", ...(ed ? ["Dados"] : []), "Layout", "Exibir"];
-  const paineis = [inicio, ...(ed ? [dados] : []), layout, exibir];
+  const nomes = ["Início", ...(ed ? ["Inserir", "Dados"] : []), "Layout", "Exibir"];
+  const paineis = [inicio, ...(ed ? [inserir, dados] : []), layout, exibir];
   const botoesAba = nomes.map((nome, i) => {
     const b = document.createElement("button");
     b.type = "button";
     b.textContent = nome;
-    Object.assign(b.style, { border: "none", background: "transparent", padding: "5px 14px", font: "inherit", cursor: "pointer", borderBottom: "2px solid transparent" });
+    Object.assign(b.style, { border: "none", background: "transparent", padding: "4px 10px", font: "inherit", cursor: "pointer", borderBottom: "2px solid transparent", borderRadius: "0" });
     b.addEventListener("click", () => mostrar(i));
     return b;
   });
   function mostrar(i: number): void {
+    fecharMenu();
     botoesAba.forEach((b, k) => {
-      b.style.color = k === i ? v("selecao") : v("abaTexto");
-      b.style.fontWeight = k === i ? "600" : "400";
-      b.style.borderBottom = k === i ? `2px solid ${v("selecao")}` : "2px solid transparent";
+      b.style.color = k === i ? v("botaoTexto") : v("abaTexto");
+      b.style.fontWeight = k === i ? "700" : "400";
+      b.style.borderBottom = k === i ? `2px solid ${v("botaoTexto")}` : "2px solid transparent";
     });
-    corpo.replaceChildren(...paineis[i]!);
+    cartao.replaceChildren(...paineis[i]!);
+    const ultimo = cartao.lastElementChild as HTMLElement | null;
+    if (ultimo) ultimo.style.borderRight = "none";
   }
   abas.append(...botoesAba);
-  raiz.append(abas, corpo);
+  raiz.append(abas, cartao);
   mostrar(0);
 
-  const marcar = (b: HTMLButtonElement, ligado: boolean): void => {
+  const marcar = (b: HTMLButtonElement | undefined, ligado: boolean): void => {
+    if (!b) return;
     b.dataset.ativo = ligado ? "1" : "0";
     b.style.background = ligado ? v("marcado") : "transparent";
     b.style.borderColor = ligado ? v("marcadoBorda") : "transparent";
@@ -369,20 +536,26 @@ export function criarFaixa(a: AcoesFaixa): Faixa {
         habilitar(ctl.desfazer, x.podeDesfazer);
         habilitar(ctl.refazer, x.podeRefazer);
         for (const b of dependemDeSelecao) habilitar(b, e.temSelecao);
-        marcar(ctl.n!, x.negrito);
-        marcar(ctl.i!, x.italico);
-        marcar(ctl.u!, x.sublinhado);
-        marcar(ctl.t!, x.tachado);
-        marcar(ctl.esq!, x.alinhamentoH === "left");
-        marcar(ctl.cen!, x.alinhamentoH === "center");
-        marcar(ctl.dir!, x.alinhamentoH === "right");
-        marcar(ctl.quebra!, x.quebra);
-        marcar(ctl.mesclar!, x.mesclada);
+        marcar(ctl.n, x.negrito);
+        marcar(ctl.i, x.italico);
+        marcar(ctl.u, x.sublinhado);
+        marcar(ctl.t, x.tachado);
+        marcar(ctl.esq, x.alinhamentoH === "left");
+        marcar(ctl.cen, x.alinhamentoH === "center");
+        marcar(ctl.dir, x.alinhamentoH === "right");
+        marcar(ctl.topo, x.alinhamentoV === "top");
+        marcar(ctl.meio, x.alinhamentoV === "center");
+        marcar(ctl.baixo, x.alinhamentoV === "bottom");
+        marcar(ctl.quebra, x.quebra);
+        marcar(ctl.mesclar, x.mesclada);
+        marcar(ctl.pincel, x.pincelAtivo);
+        if (!Array.from(ctl.fonte!.options).some((o) => o.value === x.fonte)) ctl.fonte!.append(new Option(x.fonte, x.fonte));
+        ctl.fonte!.value = x.fonte;
         if (!Array.from(ctl.tamanho!.options).some((o) => o.value === String(x.tamanho))) ctl.tamanho!.append(new Option(String(x.tamanho), String(x.tamanho)));
         ctl.tamanho!.value = String(x.tamanho);
         ctl.formato!.value = FORMATOS_DA_FAIXA.some(([, c]) => c === x.formato) ? x.formato : "__outro";
-        ctl.corFonte!.value = /^#[0-9a-f]{6}$/i.test(x.corFonte) ? x.corFonte.toLowerCase() : "#000000";
-        ctl.corFundo!.value = /^#[0-9a-f]{6}$/i.test(x.corFundo) ? x.corFundo.toLowerCase() : "#ffffff";
+        if (ctl.barraFonte) ctl.barraFonte.style.background = x.corFonte;
+        if (ctl.barraFundo) ctl.barraFundo.style.background = x.corFundo;
       }
     },
   };

@@ -1,6 +1,9 @@
 import { strFromU8, unzipSync } from "fflate";
+import { ancoraDePosicao, posicaoAbsoluta } from "./grafico";
+import { lerCondicionais, lerDxfs } from "./condicionalXlsx";
+import { lerDesenhosDaAba } from "./leitorGraficos";
 import { lerTema, resolverCor, type CorXml } from "./cores";
-import { chave, type Aba, type Borda, type Celula, type Estilo, type Planilha, type Valor } from "./model";
+import { chave, type Aba, type Borda, type Celula, type Estilo, type Flutuante, type Planilha, type Valor } from "./model";
 import { FORMATOS_EMBUTIDOS, PT_BR, formatarValor, type Regiao } from "./numfmt";
 import { attr, decodificar, els, primeiro, textoT, type El } from "./xml";
 
@@ -180,11 +183,11 @@ function lerAba(nome: string, xml: string, compartilhadas: string[], estilos: Es
         valor = decodificar(vBruto);
         erro = true;
       } else if (vBruto !== "") valor = Number(vBruto);
-      if (valor === null && !aba.celulas.has(chave(pos.l, pos.c)) && !estilos[estilo]?.fundo && !Object.keys(estilos[estilo]?.bordas ?? {}).length) continue;
+      const f = primeiro(c.miolo, "f")?.miolo;
+      if (valor === null && !f && !aba.celulas.has(chave(pos.l, pos.c)) && !estilos[estilo]?.fundo && !Object.keys(estilos[estilo]?.bordas ?? {}).length) continue;
       if (++total > maxCelulas) return aba;
       const cel: Celula = { valor, texto: "", estilo };
       if (erro) cel.erro = true;
-      const f = primeiro(c.miolo, "f")?.miolo;
       if (f) cel.formula = decodificar(f);
       cel.texto = erro ? String(valor) : formatarValor(valor, estilos[estilo]?.formato ?? "General", regiao);
       aba.celulas.set(chave(pos.l, pos.c), cel);
@@ -206,7 +209,7 @@ function lerAba(nome: string, xml: string, compartilhadas: string[], estilos: Es
 export function lerXlsx(bytes: Uint8Array, opcoes: OpcoesLeitura = {}): Planilha {
   const regiao = opcoes.regiao ?? PT_BR;
   const maxCelulas = opcoes.maxCelulas ?? 500_000;
-  const zip = unzipSync(bytes, { filter: (f) => /^xl\/(workbook\.xml|_rels\/workbook\.xml\.rels|sharedStrings\.xml|styles\.xml|theme\/theme1\.xml|worksheets\/[^/]+\.xml)$/.test(f.name) });
+  const zip = unzipSync(bytes, { filter: (f) => /^xl\/(workbook\.xml|_rels\/workbook\.xml\.rels|sharedStrings\.xml|styles\.xml|theme\/theme1\.xml|worksheets\/[^/]+\.xml|worksheets\/_rels\/[^/]+\.rels|drawings\/[^/]+\.xml|drawings\/_rels\/[^/]+\.rels|charts\/chart[^/]*\.xml|media\/[^/]+)$/.test(f.name) });
   const ler = (p: string): string | null => (zip[p] ? strFromU8(zip[p]!) : null);
   const workbook = ler("xl/workbook.xml");
   if (!workbook) throw new Error("Arquivo .xlsx inválido: falta xl/workbook.xml.");
@@ -214,6 +217,7 @@ export function lerXlsx(bytes: Uint8Array, opcoes: OpcoesLeitura = {}): Planilha
   const compartilhadas = els(ler("xl/sharedStrings.xml") ?? "", "si").map((si) => textoT(si.miolo));
   const tema = lerTema(ler("xl/theme/theme1.xml"));
   const estilos = lerEstilos(ler("xl/styles.xml"), tema);
+  const dxfs = lerDxfs(ler("xl/styles.xml"), (e) => corDe(e, tema));
 
   const rels = new Map<string, string>();
   for (const r of els(ler("xl/_rels/workbook.xml.rels") ?? "", "Relationship")) {
@@ -226,7 +230,37 @@ export function lerXlsx(bytes: Uint8Array, opcoes: OpcoesLeitura = {}): Planilha
     const alvo = rels.get(attr(s, "id") ?? "");
     const xml = alvo ? ler(`xl/${alvo}`) : null;
     if (xml === null) continue;
-    abas.push(lerAba(attr(s, "name") ?? "Planilha", xml, compartilhadas, estilos, regiao, maxCelulas));
+    const aba = lerAba(attr(s, "name") ?? "Planilha", xml, compartilhadas, estilos, regiao, maxCelulas);
+    try {
+      const d = lerDesenhosDaAba(`xl/${alvo}`, ler, (c) => zip[c] ?? null);
+      if (d.graficos.length) aba.graficos = d.graficos.map((g) => resolverTamanho(aba, g));
+      if (d.imagens.length) aba.imagens = d.imagens.map((g) => resolverTamanho(aba, g));
+    } catch {
+      // Desenho mal formado não pode impedir a abertura da planilha.
+    }
+    const regras = lerCondicionais(xml, dxfs, (e) => corDe(e, tema), (ref) => {
+      const [a, b = a] = ref.split(":") as [string, string?];
+      const x = lerReferencia(a);
+      const y = lerReferencia(b);
+      return { l1: x.l, c1: x.c, l2: y.l, c2: y.c };
+    });
+    if (regras.length) aba.condicionais = regras;
+    abas.push(aba);
   }
   return { abas, estilos };
+}
+
+/** Âncora de duas células: o tamanho é a distância entre o canto inicial e o final. */
+function resolverTamanho<T extends Flutuante>(aba: Aba, g: T): T {
+  const fim = (g as T & { _fim?: { l: number; c: number; dx: number; dy: number } })._fim;
+  if (!fim) {
+    const p = posicaoAbsoluta(aba, g);
+    return Object.assign(g, ancoraDePosicao(aba, p.x, p.y));
+  }
+  delete (g as { _fim?: unknown })._fim;
+  const ini = posicaoAbsoluta(aba, g);
+  const f = posicaoAbsoluta(aba, { ...g, l: fim.l, c: fim.c, dx: fim.dx, dy: fim.dy });
+  g.largura = Math.max(40, f.x - ini.x);
+  g.altura = Math.max(40, f.y - ini.y);
+  return g;
 }

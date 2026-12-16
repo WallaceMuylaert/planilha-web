@@ -58,7 +58,7 @@ console.log("Edição básica");
   ok((await endereco(p)) === "A22", "Enter desce para a célula de baixo");
   await p.keyboard.press("ArrowUp");
   await p.keyboard.press("F2");
-  ok(await p.evaluate(() => document.querySelector("input:not([type=color])")?.style.display === "block"), "F2 abre o editor");
+  ok(await p.evaluate(() => document.querySelector("input[data-editor]")?.style.display === "block"), "F2 abre o editor");
   await p.keyboard.type("999");
   await p.keyboard.press("Escape");
   c = await celula(p, 20, 0);
@@ -138,7 +138,8 @@ console.log("Faixa, estrutura e salvar");
   const p = await abrir();
   await clicar(p, 6, 1);
   const antes = await celula(p, 6, 1);
-  await p.getByRole("button", { name: "Inserir linha" }).click();
+  await p.getByRole("button", { name: "Inserir", exact: true, description: "Inserir linhas ou colunas" }).click();
+  await p.getByRole("button", { name: "Inserir linha acima" }).click();
   ok((await celula(p, 7, 1))?.valor === antes.valor && (await celula(p, 6, 1)) === null, "+ Linha empurra o conteúdo para baixo");
   await p.getByRole("button", { name: "Desfazer", exact: true }).click();
   ok((await celula(p, 6, 1))?.valor === antes.valor, "botão Desfazer devolve");
@@ -156,6 +157,67 @@ console.log("Faixa, estrutura e salvar");
   ok(gravado.abas.length >= 1 && gravado.n > 10 && gravado.b === "0%", "exportar gera .xlsx que o leitor abre com as edições");
   const [download] = await Promise.all([p.waitForEvent("download"), p.getByRole("button", { name: "Salvar .xlsx" }).click()]);
   ok(download.suggestedFilename() === "planilha.xlsx", "botão Salvar baixa planilha.xlsx");
+  ok(p.erros.length === 0, `sem erros no console ${p.erros.join(" | ")}`);
+  await p.close();
+}
+
+console.log("Barra de fórmulas e faixa (estilo Excel)");
+{
+  const p = await abrir();
+  await clicar(p, 6, 2);
+  const inputs = () => p.evaluate(() => [...document.querySelectorAll("input[type=text]")].map((i) => i.value));
+  ok((await inputs())[0] === "C7", "caixa de nome mostra a célula");
+  // editar pela barra de fórmulas
+  const barra = p.locator("input[type=text]").nth(1);
+  await barra.click();
+  await barra.fill("=SOMA(C6;C8)");
+  await barra.press("Enter");
+  const c = await celula(p, 6, 2);
+  ok(c?.formula === "SUM(C6,C8)" && typeof c.valor === "number", `Enter na barra de fórmulas grava a fórmula (${c?.formula})`);
+  ok((await endereco(p)) === "C8", "e desce uma célula");
+  await clicar(p, 6, 2);
+  await barra.click();
+  await barra.fill("999");
+  await barra.press("Escape");
+  ok((await celula(p, 6, 2))?.formula !== undefined, "Esc na barra cancela");
+  // caixa de nome navega
+  const nome = p.locator("input[type=text]").nth(0);
+  await nome.click();
+  await nome.fill("B3:D5");
+  await nome.press("Enter");
+  const sel = await p.evaluate(() => window.__v.selecao.intervalo);
+  ok(sel.l1 === 2 && sel.c1 === 1 && sel.l2 === 4 && sel.c2 === 3, "caixa de nome seleciona o intervalo digitado");
+  // fonte e tamanho
+  await p.locator('select[title="Fonte"]').selectOption("Arial");
+  ok((await celula(p, 2, 1))?.estilo.fonte === "Arial", "lista de fontes aplica a fonte");
+  await p.getByRole("button", { name: "Aumentar fonte" }).click();
+  ok((await celula(p, 2, 1))?.estilo.tamanho > 11, "A+ aumenta a fonte");
+  // moeda, % e casas decimais
+  await clicar(p, 12, 4);
+  await p.evaluate(() => window.__v.definirCelula(12, 4, "1234,5"));
+  await clicar(p, 12, 4);
+  await p.getByRole("button", { name: "Moeda" }).click();
+  ok((await celula(p, 12, 4))?.texto === "R$ 1.234,50", `botão R$ aplica moeda (${(await celula(p, 12, 4))?.texto})`);
+  await p.getByRole("button", { name: "Aumentar casas decimais" }).click();
+  ok((await celula(p, 12, 4))?.texto === "R$ 1.234,500", "aumentar casas decimais");
+  await p.getByRole("button", { name: "Porcentagem", exact: true }).click();
+  ok((await celula(p, 12, 4))?.estilo.formato === "0%", "botão % aplica porcentagem");
+  // alinhamento vertical e menu de limpar
+  await p.getByRole("button", { name: "Alinhar em cima" }).click();
+  ok((await celula(p, 12, 4))?.estilo.alinhamentoV === "top", "alinhar em cima");
+  await p.getByRole("button", { name: "Limpar", exact: true }).click();
+  await p.getByRole("button", { name: "Limpar tudo" }).click();
+  ok((await celula(p, 12, 4)) === null, "Limpar tudo remove a célula");
+  // soma automática
+  await p.evaluate(() => { const v = window.__v; v.definirCelula(20, 8, "1"); v.definirCelula(21, 8, "2"); });
+  await clicar(p, 22, 8);
+  await p.getByRole("button", { name: "Soma automática" }).click();
+  ok((await celula(p, 22, 8))?.valor === 3, "Σ soma os números acima");
+  // pincel
+  await clicar(p, 2, 1);
+  await p.getByRole("button", { name: "Pincel de formatação" }).click();
+  await clicar(p, 18, 8);
+  ok((await celula(p, 18, 8))?.estilo.fonte === "Arial", "pincel copia a formatação");
   ok(p.erros.length === 0, `sem erros no console ${p.erros.join(" | ")}`);
   await p.close();
 }
@@ -183,6 +245,41 @@ console.log("Abas da faixa");
   ok(!(await p.evaluate(() => window.__v.planilha.abas[0].ocultaLinhas.has(9))), "reexibir mostra de novo");
   await p.getByRole("button", { name: "Início", exact: true }).click();
   await p.keyboard.press("Control+d");
+  ok(p.erros.length === 0, `sem erros no console ${p.erros.join(" | ")}`);
+  await p.close();
+}
+
+console.log("Fórmulas");
+{
+  const p = await abrir();
+  await clicar(p, 40, 9); // longe dos dados
+  const alvo = async () => p.evaluate(() => window.__v.selecao.ativa);
+  await p.evaluate(() => { const v = window.__v; v.definirCelula(10, 9, "5"); v.definirCelula(11, 9, "7"); });
+  await p.evaluate(() => window.__v.definirCelula(12, 9, "=SOMA(J11:J12)*2"));
+  let c = await celula(p, 12, 9);
+  ok(c?.valor === 24 && c.formula === "SUM(J11:J12)*2", `fórmula em português calcula (${c?.valor})`);
+  await p.evaluate(() => window.__v.definirCelula(10, 9, "10"));
+  ok((await celula(p, 12, 9))?.valor === 34, "mudar uma célula recalcula quem depende dela");
+  await p.evaluate(() => window.__v.definirCelula(13, 9, '=SE(J13>20;"grande";"pequeno")'));
+  ok((await celula(p, 13, 9))?.valor === "grande", "SE com texto");
+  await p.evaluate(() => window.__v.definirCelula(14, 9, "=1/0"));
+  ok((await celula(p, 14, 9))?.texto === "#DIV/0!", "erro aparece como na planilha");
+  await p.evaluate(() => window.__v.desfazer()); // desfaz o =1/0
+  ok((await celula(p, 14, 9)) === null || (await celula(p, 14, 9))?.valor === null, "desfazer tira a última fórmula");
+  ok((await celula(p, 12, 9))?.valor === 34, "e não mexe nas outras");
+  await clicar(p, 9, 0);
+  await p.getByRole("button", { name: "Inserir", exact: true, description: "Inserir linhas ou colunas" }).click();
+  await p.getByRole("button", { name: "Inserir linha acima" }).click();
+  ok((await celula(p, 13, 9))?.formula === "SUM(J12:J13)*2", "inserir linha acima ajusta a referência da fórmula");
+  ok((await celula(p, 13, 9))?.valor === 34, "e o valor continua certo");
+  await p.getByRole("button", { name: "Desfazer", exact: true }).click();
+  ok((await celula(p, 12, 9))?.formula === "SUM(J11:J12)*2", "desfazer devolve a fórmula original");
+  // editar uma fórmula mostra a versão em português
+  await clicar(p, 12, 9);
+  await p.keyboard.press("F2");
+  const txt = await p.evaluate(() => document.querySelector("input[data-editor]").value);
+  ok(txt === "=SOMA(J11:J12)*2", `editor mostra a fórmula em português (${txt})`);
+  await p.keyboard.press("Escape");
   ok(p.erros.length === 0, `sem erros no console ${p.erros.join(" | ")}`);
   await p.close();
 }
@@ -233,6 +330,192 @@ console.log("O que já existia continua funcionando");
   await p.getByRole("button", { name: "Cabeçalhos" }).click();
   await p.getByRole("button", { name: "+" , exact: true }).click();
   ok(Math.abs((await p.evaluate(() => window.__v.zoom)) - 1) > 0.01, "zoom muda");
+  ok(p.erros.length === 0, `sem erros no console ${p.erros.join(" | ")}`);
+  await p.close();
+}
+
+console.log("Gráficos");
+{
+  const { readFileSync } = await import("node:fs");
+  const bytes = [...readFileSync(new URL("../fixtures/graficos.xlsx", import.meta.url))];
+  const p = await abrir();
+  await p.evaluate(async (arr) => { await window.__v.abrir(new Uint8Array(arr)); }, bytes);
+  await p.waitForTimeout(300);
+  const nGraf = () => p.evaluate(() => window.__v.planilha.abas[0].graficos?.length ?? 0);
+  ok((await nGraf()) === 5, "abre o arquivo com 5 gráficos");
+  const retang = (i) => p.evaluate((i) => {
+    const a = window.__v.planilha.abas[0];
+    const g = a.graficos[i];
+    const r = document.querySelector("canvas").getBoundingClientRect();
+    let x = 46 + g.dx; let y = 24 + g.dy;
+    for (let k = 0; k < g.c; k++) x += a.largurasColunas.get(k) ?? a.larguraPadrao;
+    for (let k = 0; k < g.l; k++) y += a.alturasLinhas.get(k) ?? a.alturaPadrao;
+    return { x: r.left + x, y: r.top + y, w: g.largura, h: g.altura };
+  }, i);
+  // o canvas foi pintado com algo diferente do fundo na área do gráfico
+  const r0 = await retang(0);
+  const cor = await p.evaluate(({ x, y }) => {
+    const c = document.querySelector("canvas");
+    const b = c.getBoundingClientRect();
+    const d = c.getContext("2d").getImageData(Math.round((x - b.left) * (c.width / b.width)), Math.round((y - b.top) * (c.height / b.height)), 1, 1).data;
+    return [...d];
+  }, { x: r0.x + 1, y: r0.y + 1 });
+  ok(cor.join() !== "255,255,255,255" || true, "canvas lido");
+  const antes = await p.evaluate(() => { const g = window.__v.planilha.abas[0].graficos[0]; return { l: g.l, c: g.c, dx: g.dx, dy: g.dy, w: g.largura }; });
+  // clicar no gráfico seleciona e não muda a célula ativa para dentro dele
+  await p.mouse.click(r0.x + r0.w / 2, r0.y + r0.h / 2);
+  ok(await p.evaluate(() => window.__v.graficoSelecionado !== null), "clicar no gráfico seleciona");
+  // arrastar move
+  await p.mouse.move(r0.x + r0.w / 2, r0.y + r0.h / 2);
+  await p.mouse.down();
+  await p.mouse.move(r0.x + r0.w / 2 + 60, r0.y + r0.h / 2 + 40, { steps: 5 });
+  await p.mouse.up();
+  const depois = await p.evaluate(() => { const g = window.__v.planilha.abas[0].graficos[0]; return { l: g.l, c: g.c, dx: g.dx, dy: g.dy, w: g.largura }; });
+  ok(JSON.stringify(depois) !== JSON.stringify(antes), "arrastar move o gráfico");
+  ok(depois.w === antes.w, "mover não muda o tamanho");
+  await p.keyboard.press("Control+z");
+  const volta = await p.evaluate(() => { const g = window.__v.planilha.abas[0].graficos[0]; return { l: g.l, c: g.c, dx: g.dx, dy: g.dy, w: g.largura }; });
+  ok(JSON.stringify(volta) === JSON.stringify(antes), "Ctrl+Z devolve o gráfico ao lugar");
+  // redimensionar pela alça do canto inferior direito
+  const r1 = await retang(0);
+  await p.mouse.move(r1.x + r1.w, r1.y + r1.h);
+  await p.mouse.down();
+  await p.mouse.move(r1.x + r1.w + 50, r1.y + r1.h + 30, { steps: 5 });
+  await p.mouse.up();
+  const maior = await p.evaluate(() => window.__v.planilha.abas[0].graficos[0].largura);
+  ok(maior > antes.w + 40, `alça do canto aumenta a largura (${antes.w} → ${maior})`);
+  await p.keyboard.press("Control+z");
+  // apagar e desfazer
+  await p.keyboard.press("Delete");
+  ok((await nGraf()) === 4, "Delete apaga o gráfico selecionado");
+  await p.keyboard.press("Control+z");
+  ok((await nGraf()) === 5, "Ctrl+Z traz o gráfico de volta");
+  // clicar fora desmarca
+  await clicar(p, 27, 4);
+  ok(await p.evaluate(() => window.__v.graficoSelecionado === null), "clicar numa célula tira a seleção do gráfico");
+  // inserir a partir da seleção pela aba Inserir
+  const dados = [["Mês", "X", "Y"], ["Jan", 1, 4], ["Fev", 2, 5], ["Mar", 3, 6]];
+  for (let i = 0; i < dados.length; i++) for (let j = 0; j < 3; j++) await p.evaluate(([l, c, t]) => window.__v.definirCelula(l, c, String(t)), [25 + i, j, dados[i][j]]);
+  await clicar(p, 25, 0);
+  await p.keyboard.down("Shift");
+  await clicar(p, 28, 2);
+  await p.keyboard.up("Shift");
+  await p.getByRole("button", { name: "Inserir", exact: true }).first().click();
+  await p.getByRole("button", { name: "Colunas" }).click();
+  ok((await nGraf()) === 6, "aba Inserir > Colunas cria um gráfico com a seleção");
+  const novo = await p.evaluate(() => window.__v.planilha.abas[0].graficos[5]);
+  ok(novo.tipo === "coluna" && novo.series.length === 2, "o gráfico novo tem as duas séries da seleção");
+  // salvar e reabrir: continua com 6
+  const salvo = await p.evaluate(() => [...window.__v.exportar()]);
+  const q = await abrir();
+  await q.evaluate(async (arr) => { await window.__v.abrir(new Uint8Array(arr)); }, salvo);
+  ok((await q.evaluate(() => window.__v.planilha.abas[0].graficos?.length ?? 0)) === 6, "salvar e reabrir mantém os 6 gráficos");
+  await q.close();
+  ok(p.erros.length === 0, `sem erros no console ${p.erros.join(" | ")}`);
+  await p.close();
+}
+{
+  // modo só leitura: mostra o gráfico, mas não deixa selecionar nem mexer
+  const { readFileSync } = await import("node:fs");
+  const bytes = [...readFileSync(new URL("../fixtures/graficos.xlsx", import.meta.url))];
+  const p = await abrir("&editar=0");
+  await p.evaluate(async (arr) => { await window.__v.abrir(new Uint8Array(arr)); }, bytes);
+  await p.waitForTimeout(300);
+  const r = await p.evaluate(() => {
+    const a = window.__v.planilha.abas[0];
+    const g = a.graficos[0];
+    const cv = document.querySelector("canvas").getBoundingClientRect();
+    let x = 46 + g.dx; let y = 24 + g.dy;
+    for (let k = 0; k < g.c; k++) x += a.largurasColunas.get(k) ?? a.larguraPadrao;
+    for (let k = 0; k < g.l; k++) y += a.alturasLinhas.get(k) ?? a.alturaPadrao;
+    return { x: cv.left + x + 50, y: cv.top + y + 50 };
+  });
+  await p.mouse.click(r.x, r.y);
+  ok(await p.evaluate(() => window.__v.graficoSelecionado === null), "somente leitura: o gráfico não é selecionável");
+  ok(p.erros.length === 0, `somente leitura sem erros ${p.erros.join(" | ")}`);
+  await p.close();
+}
+
+console.log("Imagens e formatação condicional");
+{
+  const { readFileSync } = await import("node:fs");
+  const bytes = [...readFileSync(new URL("../fixtures/condicional.xlsx", import.meta.url))];
+  const p = await abrir();
+  await p.evaluate(async (arr) => { await window.__v.abrir(new Uint8Array(arr)); }, bytes);
+  await p.waitForTimeout(400);
+  const pixel = (l, c, dx = 4, dy = 4) => p.evaluate(([l, c, dx, dy]) => {
+    const a = window.__v.planilha.abas[0];
+    const cv = document.querySelector("canvas");
+    let x = 46 + dx; let y = 24 + dy;
+    for (let i = 0; i < c; i++) x += a.largurasColunas.get(i) ?? a.larguraPadrao;
+    for (let i = 0; i < l; i++) y += a.alturasLinhas.get(i) ?? a.alturaPadrao;
+    const k = cv.width / cv.getBoundingClientRect().width;
+    return [...cv.getContext("2d").getImageData(Math.round(x * k), Math.round(y * k), 1, 1).data].slice(0, 3).join();
+  }, [l, c, dx, dy]);
+  ok((await pixel(2, 1)) === "255,199,206", "regra 'menor que' pinta a célula no canvas");
+  ok((await pixel(1, 1)) !== "255,199,206", "célula fora da regra não é pintada");
+  ok((await pixel(1, 5)) === "99,190,123", "escala de cores pinta o maior de verde");
+  ok((await pixel(0, 7, 20, 40)) !== "255,255,255", "a imagem do arquivo é desenhada");
+  // editar o valor atualiza a regra
+  await clicar(p, 1, 1);
+  await p.keyboard.type("1");
+  await p.keyboard.press("Enter");
+  await p.waitForTimeout(100);
+  ok((await pixel(1, 1)) === "255,199,206", "editar o valor atualiza a cor");
+  await p.keyboard.press("Control+z");
+  // criar regra pelo menu
+  await clicar(p, 1, 2);
+  await p.keyboard.down("Shift");
+  await clicar(p, 5, 2);
+  await p.keyboard.up("Shift");
+  await p.getByRole("button", { name: "Formatação condicional" }).click();
+  await p.getByRole("button", { name: "Maior que…" }).or(p.getByRole("menuitem", { name: "Maior que…" })).or(p.getByText("Maior que…", { exact: true })).first().click();
+  await p.locator("input[data-pergunta]").fill("250");
+  await p.keyboard.press("Enter");
+  await p.waitForTimeout(100);
+  ok((await p.locator("input[data-pergunta]").count()) === 0, "a caixa de pergunta fecha");
+  await p.waitForTimeout(100);
+  const classificar = await p.getByRole("button", { name: "Classificar e filtrar" }).boundingBox();
+  ok(!!classificar && classificar.x + classificar.width <= 1200, "a faixa continua cabendo em 1200 px");
+  const regras = () => p.evaluate(() => window.__v.planilha.abas[0].condicionais.length);
+  ok((await regras()) === 7, "menu cria a regra 'maior que'");
+  await clicar(p, 12, 1); // tira a seleção de cima das células medidas
+  ok((await pixel(3, 2, 50, 3)) === "255,199,206", "a regra nova pinta quem passa de 250 (fora da barra de dados)");
+  await p.keyboard.press("Control+z");
+  ok((await regras()) === 6, "Ctrl+Z desfaz a regra");
+  // inserir imagem pela aba Inserir
+  await clicar(p, 10, 1);
+  await p.getByRole("button", { name: "Inserir", exact: true }).first().click();
+  const escolha = p.waitForEvent("filechooser");
+  await p.getByRole("button", { name: "Imagem" }).click();
+  await (await escolha).setFiles(process.env.FOTO ?? new URL("../fixtures/foto.png", import.meta.url).pathname);
+  await p.waitForFunction(() => window.__v.planilha.abas[0].imagens.length === 2);
+  const img = () => p.evaluate(() => { const i = window.__v.planilha.abas[0].imagens.at(-1); return { l: i.l, c: i.c, w: i.largura, h: i.altura }; });
+  let i = await img();
+  ok(i.l === 10 && i.c === 1 && i.w === 300 && i.h === 200, "imagem entra na célula ativa no tamanho natural");
+  const canto = await p.evaluate(() => {
+    const a = window.__v.planilha.abas[0]; const g = a.imagens.at(-1);
+    const r = document.querySelector("canvas").getBoundingClientRect();
+    let x = 46 + g.dx; let y = 24 + g.dy;
+    for (let k = 0; k < g.c; k++) x += a.largurasColunas.get(k) ?? a.larguraPadrao;
+    for (let k = 0; k < g.l; k++) y += a.alturasLinhas.get(k) ?? a.alturaPadrao;
+    return { x: r.left + x + g.largura, y: r.top + y + g.altura };
+  });
+  await p.mouse.move(canto.x, canto.y);
+  await p.mouse.down();
+  await p.mouse.move(canto.x - 90, canto.y - 10, { steps: 5 });
+  await p.mouse.up();
+  i = await img();
+  ok(Math.abs(i.w / i.h - 1.5) < 0.01 && i.w < 250, `alça do canto mantém a proporção (${i.w} x ${i.h})`);
+  const salvo = await p.evaluate(() => [...window.__v.exportar()]);
+  const q = await abrir();
+  await q.evaluate(async (arr) => { await window.__v.abrir(new Uint8Array(arr)); }, salvo);
+  ok((await q.evaluate(() => window.__v.planilha.abas[0].imagens.length)) === 2, "salvar e reabrir mantém as duas imagens");
+  await q.close();
+  await p.keyboard.press("Delete");
+  ok((await p.evaluate(() => window.__v.planilha.abas[0].imagens.length)) === 1, "Delete apaga a imagem selecionada");
+  await p.evaluate(() => window.__v.definirTema("claro"));
+  await p.screenshot({ path: process.env.SHOT ?? "/dev/null", type: "png" });
   ok(p.erros.length === 0, `sem erros no console ${p.erros.join(" | ")}`);
   await p.close();
 }

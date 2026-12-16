@@ -7,7 +7,7 @@ Sem instalar programa, sem servidor: o arquivo é lido e desenhado na própria p
 
 ![Planilha aberta no visualizador](docs/tela.png)
 
-> Projeto em fase inicial (versão 0.x): visualiza e **edita** (digitar, formatar, desfazer, colar, salvar `.xlsx`). Fórmulas e gráficos estão no roteiro abaixo.
+> Projeto em fase inicial (versão 0.x): visualiza e **edita** (digitar, formatar, desfazer, colar, salvar `.xlsx`). Fórmulas e gráficos (colunas, barras, linhas, áreas, pizza e dispersão) já funcionam.
 
 ## Redimensionar como no Excel
 
@@ -34,14 +34,36 @@ Com `editavel: true` o visualizador vira um editor básico (por padrão continua
 
 ![Edição: seleção de várias células e a faixa de edição](docs/edicao.png)
 
-Limites desta fase (ficam no roteiro): fórmulas digitadas são **guardadas e salvas, mas ainda não calculadas** (a célula mostra `#NOME?`; as fórmulas que já vinham no arquivo mostram o valor salvo); inserir/excluir linhas não reescreve as referências dentro das fórmulas; ao salvar, o que o leitor ainda não entende (gráficos, imagens, formatação condicional, validação de dados) **não é gravado**. Por isso o `salvar` é para planilhas feitas aqui ou simples.
+## Fórmulas
+
+Digite `=` numa célula. Funciona com **nomes em português ou inglês** (`=SOMA(A1:A3)`, `=SUM(A1:A3)`) e com o separador da região (`;` e vírgula decimal em pt-BR). Guardado no arquivo sempre no formato do Excel (inglês), e mostrado de volta no idioma da região ao editar.
+
+- **Operadores:** `+ - * / ^ & = <> < > <= >=`, `%`, parênteses; intervalos (`A1:B5`, `A:A`, `1:3`), outras abas (`Aba2!A1`, `'Minha aba'!A1`), `$` absoluto.
+- **~90 funções:** SOMA, MÉDIA, MÍNIMO, MÁXIMO, MED, CONT.NÚM, CONT.VALORES, CONTAR.VAZIO, MAIOR, MENOR, ORDEM, SE, SEERRO, SES, E, OU, NÃO, ESCOLHER, ARRED (e para cima/baixo), TRUNCAR, INT, MOD, POTÊNCIA, RAIZ, ABS, LN, LOG, EXP, SOMASE(S), CONT.SE(S), MÉDIASE, SOMARPRODUTO, PROCV, PROCH, PROCX, ÍNDICE, CORRESP, ESQUERDA, DIREITA, EXT.TEXTO, NÚM.CARACT, MAIÚSCULA, MINÚSCULA, PRI.MAIÚSCULA, ARRUMAR, CONCATENAR, CONCAT, UNIRTEXTO, SUBSTITUIR, MUDAR, LOCALIZAR, PROCURAR, REPT, EXATO, TEXTO, VALOR, É.NÚM, É.TEXTO, ÉCÉL.VAZIA, ÉERRO, É.NÃO.DISP, HOJE, AGORA, DATA, ANO, MÊS, DIA, DIA.DA.SEMANA…
+- **Erros** como no Excel: `#DIV/0!`, `#VALUE!`, `#REF!`, `#NAME?`, `#N/A`, `#NUM!`; referência circular vira erro em vez de travar.
+- **Recalcula sozinho** quando algo muda (inclusive ao desfazer). **Inserir/excluir linhas e colunas reescreve as referências** das fórmulas, em todas as abas.
+- **Ao abrir** um arquivo, o que o Excel já calculou **não é tocado**; só as fórmulas que vieram sem valor (comum em arquivos gerados por script) são calculadas.
+- **Função que o motor ainda não conhece** mantém o valor guardado no arquivo, em vez de virar erro.
+- Limites: sem fórmulas de matriz dinâmicas (`FILTRAR`, `CLASSIFICAR`…), sem `INDIRETO`/`DESLOC`, sem funções financeiras e estatísticas avançadas; `TEXTO` usa os códigos de formato em inglês (`dd/mm/yyyy`).
+
+Limites do salvar: ao salvar, o que o leitor ainda não entende (formas e caixas de texto, validação de dados, comentários) **não é gravado**. Por isso o `salvar` é para planilhas feitas aqui ou simples.
 
 API: `editavel`, `aoAlterar`, `aoSalvar`, `nomeDoArquivo`; métodos `definirCelula`, `colarTexto`, `desfazer`, `refazer`, `salvar`, `exportar`, `selecao`.
 
 ## Testes
 
-- `npm test`: 65 testes de lógica (formatos, leitura e gravação do xlsx, edição, histórico, seleção, colar).
-- `npm run e2e`: 42 verificações no navegador de verdade (teclado, mouse, área de transferência, faixa, salvar, só leitura, redimensionar, tema). Precisa do `npm run dev` ligado e de `PLAYWRIGHT_CHROMIUM=/caminho/do/chrome`.
+- `npm test`: ~120 testes de lógica (formatos, leitura e gravação do xlsx, edição, fórmulas, gráficos, histórico, seleção, colar).
+- `npm run e2e`: 103 verificações no navegador de verdade (teclado, mouse, área de transferência, faixa, gráficos, salvar, só leitura, redimensionar, tema). Precisa do `npm run dev` ligado e de `PLAYWRIGHT_CHROMIUM=/caminho/do/chrome`.
+
+## Gráficos
+
+O arquivo aberto mostra os gráficos de **colunas, barras, linhas, áreas, pizza e dispersão** no lugar certo, nos temas claro e escuro, e eles acompanham as edições nas células. No modo de edição, a aba **Inserir** cria um gráfico com os dados selecionados; clique nele para selecionar, arraste para mover, use as alças para redimensionar e **Delete** para apagar (tudo com Ctrl+Z). Ao salvar, os gráficos são gravados e abrem no Excel. Ainda não há edição das séries, eixos e cores pela tela.
+
+## Imagens e formatação condicional
+
+As **imagens** do arquivo aparecem no lugar; na edição, **Inserir → Imagem** coloca uma nova, que dá para mover, redimensionar (o canto mantém a proporção) e apagar.
+
+A **formatação condicional** é mostrada e gravada: comparação com valores, texto, duplicados, maiores/menores, acima da média, fórmula, barras de dados, escala de cores e conjuntos de ícones. Na edição há um menu na aba **Início** para criar e limpar regras. Os ícones são desenhados de forma simplificada (setas ou bolinhas) e as extensões do Excel 2010+ para barras de dados são ignoradas.
 
 ## Faixa de ferramentas
 
@@ -75,6 +97,14 @@ v.ocultarCarregando();
 
 ![Tela de carregamento](docs/carregando.png)
 
+## Instalação
+
+```bash
+npm install planilha
+```
+
+Pacote ESM com tipos; a única dependência é o `fflate`. A tela precisa de um navegador; `lerXlsx` e `escreverXlsx` também rodam no Node 18+.
+
 ## Uso
 
 ```ts
@@ -86,6 +116,20 @@ await v.abrir(await arquivo.arrayBuffer()); // bytes de um .xlsx (assíncrono: m
 
 Só precisa de uma `div` com altura definida. Opções: `barraDeFormula` e `abas` (ligadas por padrão), `faixa` (desligada por padrão), `tema`, `carregando`,
 `regiao` (`PT_BR` ou `EN_US`, para separador decimal, meses e dias) e `maxCelulas`.
+
+Para editar:
+
+```ts
+const v = new VisualizadorPlanilha(div, {
+  editavel: true,
+  faixa: true,
+  nomeDoArquivo: "vendas.xlsx",
+  aoAlterar: () => marcarComoNaoSalvo(),
+  aoSalvar: (bytes, nome) => enviar(bytes, nome), // sem isso, o navegador baixa o arquivo
+});
+```
+
+Ao tirar da tela, chame `v.destruir()`.
 
 Para só ler os dados, sem tela: `lerXlsx(bytes)` devolve as abas, as células (valor e texto já formatado) e os estilos.
 
@@ -115,12 +159,12 @@ Para ligar: no repositório, **Settings → Pages → Source: GitHub Actions**.
 
 ## Roteiro (ainda não)
 
-- **Fórmulas**: ainda sem motor de cálculo; mostra só o valor salvo no arquivo (planilha gerada por script, sem esse valor, fica com a célula vazia) e as digitadas aparecem como `#NOME?`. É a próxima fase.
-- Gráficos, imagens, formatação condicional, sparklines, comentários, hiperlinks, filtros, tabelas dinâmicas.
+- **Fórmulas**: faltam as de matriz dinâmica, `INDIRETO`/`DESLOC`, financeiras, estatísticas e de data avançadas (`DATADIF`, `DIATRABALHO`…).
+- Formas, sparklines, comentários, hiperlinks, filtros, tabelas dinâmicas.
 - Editar pela barra de fórmulas, preencher arrastando a alça, localizar e substituir, ordenar, filtros e as demais abas da faixa (Inserir, Dados, Fórmulas…).
-- Ao salvar, preservar o que o leitor ainda não entende (gráficos, imagens, formatação condicional).
+- Ao salvar, preservar o que o leitor ainda não entende (formas, validação, comentários).
 - A fonte Calibri não vem com o Linux: lá o texto fica um pouco mais largo e pode ser cortado.
-- O desenho no canvas não tem teste automático (leitor, formatos, texto e redimensionamento têm); foi conferido por captura de tela.
+- A aparência do desenho no canvas é conferida por captura de tela; o teste no navegador confere o comportamento e algumas cores.
 
 ## Licença
 

@@ -1,5 +1,10 @@
-import { chave, type Aba, type Borda, type Celula, type Estilo, type Intervalo, type Planilha, type Valor } from "./model";
+import { chave, type Aba, type Borda, type Celula, type Estilo, type Intervalo, type Flutuante, type RegraCondicional, type Planilha, type Valor } from "./model";
 import { formatarValor, PT_BR, type Regiao } from "./numfmt";
+import { serialDeData } from "./datas";
+import { indiceParaColuna } from "./xlsx";
+import { deslocarReferencias, formulaDeTela } from "./formulas";
+
+export { serialDeData };
 
 /** Operações de edição sobre o modelo. Tudo aqui é lógica pura (sem tela), para poder ser testada. */
 
@@ -15,14 +20,6 @@ export interface Interpretado {
 
 function escaparRegex(s: string): string {
   return s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-}
-
-/** Número de série do Excel para uma data (sistema 1900, como o Excel). */
-export function serialDeData(ano: number, mes: number, dia: number): number | null {
-  const d = new Date(Date.UTC(ano, mes - 1, dia));
-  if (d.getUTCFullYear() !== ano || d.getUTCMonth() !== mes - 1 || d.getUTCDate() !== dia) return null;
-  const dias = Math.round(d.getTime() / 86_400_000) + 25569;
-  return dias >= 61 ? dias : dias - 1;
 }
 
 /** Interpreta o texto digitado como o Excel faz: número, porcentagem, data, verdadeiro/falso, fórmula ou texto. */
@@ -137,13 +134,21 @@ export function mudancaTexto(planilha: Planilha, aba: Aba, l: number, c: number,
   const fmt = planilha.estilos[estilo]?.formato ?? "General";
   const cel: Celula = { valor: it.valor, texto: "", estilo };
   if (it.formula !== undefined) {
-    // O motor de fórmulas ainda não existe: a fórmula é guardada (e salva no arquivo), mas não calculada.
-    cel.formula = it.formula;
-    cel.texto = "#NOME?";
-    cel.erro = true;
-    cel.valor = "#NOME?";
+    // Guarda no formato do arquivo (inglês); o valor é calculado por `recalcular`. Fórmula mal escrita fica como #NAME?.
+    const guardada = formulaDeTela(it.formula, regiao);
+    cel.formula = guardada ?? it.formula;
+    if (guardada === null) {
+      cel.texto = "#NAME?";
+      cel.erro = true;
+      cel.valor = "#NAME?";
+    }
   } else cel.texto = formatarValor(it.valor, fmt, regiao);
   return mudanca(aba, l, c, cel);
+}
+
+/** Remove a célula por inteiro (conteúdo e formato). */
+export function mudancaRemover(aba: Aba, l: number, c: number): Mudanca {
+  return mudanca(aba, l, c, undefined);
 }
 
 /** Apaga o conteúdo e mantém o estilo (como a tecla Delete no Excel). */
@@ -270,6 +275,42 @@ export function ocultarReexibir(aba: Aba, eixo: "linhas" | "colunas", de: number
   };
 }
 
+/** Tira só a formatação (volta ao estilo padrão) e mantém o valor. */
+export function mudancasLimparFormato(planilha: Planilha, aba: Aba, i: Intervalo, regiao: Regiao = PT_BR): Mudanca[] {
+  const m: Mudanca[] = [];
+  for (const [l, c] of celulasDoIntervalo(i)) {
+    const antes = aba.celulas.get(chave(l, c));
+    if (!antes || antes.estilo === 0) continue;
+    const depois: Celula = { ...antes, estilo: 0 };
+    depois.texto = antes.erro ? antes.texto : formatarValor(antes.valor, planilha.estilos[0]?.formato ?? "General", regiao);
+    m.push(mudanca(aba, l, c, depois));
+  }
+  return m;
+}
+
+/** Σ: com várias células selecionadas, soma cada coluna na linha de baixo; com uma só, soma os números acima (ou à esquerda). */
+export function mudancasAutoSoma(planilha: Planilha, aba: Aba, i: Intervalo, regiao: Regiao = PT_BR): Mudanca[] {
+  const num = (l: number, c: number): boolean => typeof aba.celulas.get(chave(l, c))?.valor === "number";
+  const ref = (l1: number, c1: number, l2: number, c2: number): string => `${indiceParaColuna(c1)}${l1 + 1}:${indiceParaColuna(c2)}${l2 + 1}`;
+  const unica = i.l1 === i.l2 && i.c1 === i.c2;
+  if (!unica) {
+    const m: Mudanca[] = [];
+    for (let c = i.c1; c <= i.c2; c++) {
+      let tem = false;
+      for (let l = i.l1; l <= i.l2; l++) if (num(l, c)) tem = true;
+      if (tem) m.push(mudancaTexto(planilha, aba, i.l2 + 1, c, `=SUM(${ref(i.l1, c, i.l2, c)})`, regiao));
+    }
+    return m;
+  }
+  let l = i.l1 - 1;
+  while (l >= 0 && num(l, i.c1)) l--;
+  if (l + 1 < i.l1) return [mudancaTexto(planilha, aba, i.l1, i.c1, `=SUM(${ref(l + 1, i.c1, i.l1 - 1, i.c1)})`, regiao)];
+  let c = i.c1 - 1;
+  while (c >= 0 && num(i.l1, c)) c--;
+  if (c + 1 < i.c1) return [mudancaTexto(planilha, aba, i.l1, i.c1, `=SUM(${ref(i.l1, c + 1, i.l1, i.c1 - 1)})`, regiao)];
+  return [];
+}
+
 // ---------------------------------------------------------------- mesclagem
 
 export function mesclar(aba: Aba, i: Intervalo): Comando {
@@ -319,6 +360,8 @@ interface FotoAba {
   congelarColunas: number;
   linhas: number;
   colunas: number;
+  condicionais: RegraCondicional[];
+  objetos: Array<[Flutuante, { l: number; c: number }]>;
 }
 
 function foto(a: Aba): FotoAba {
@@ -326,6 +369,8 @@ function foto(a: Aba): FotoAba {
     celulas: new Map(a.celulas), largurasColunas: new Map(a.largurasColunas), alturasLinhas: new Map(a.alturasLinhas),
     mesclagens: a.mesclagens.map((m) => ({ ...m })), ocultaLinhas: new Set(a.ocultaLinhas), ocultaColunas: new Set(a.ocultaColunas),
     congelarLinhas: a.congelarLinhas, congelarColunas: a.congelarColunas, linhas: a.linhas, colunas: a.colunas,
+    condicionais: [...(a.condicionais ?? [])],
+    objetos: [...(a.graficos ?? []), ...(a.imagens ?? [])].map((o) => [o, { l: o.l, c: o.c }]),
   };
 }
 
@@ -340,25 +385,52 @@ function restaurar(a: Aba, f: FotoAba): void {
   a.congelarColunas = f.congelarColunas;
   a.linhas = f.linhas;
   a.colunas = f.colunas;
+  if (a.condicionais || f.condicionais.length) a.condicionais = [...f.condicionais];
+  for (const [o, p] of f.objetos) Object.assign(o, p);
 }
 
 /** Comando de mudança de estrutura: guarda uma foto antes/depois, então desfazer é sempre exato. */
-function comandoEstrutura(aba: Aba, rotulo: string, operar: () => void): Comando {
+function comandoEstrutura(aba: Aba, rotulo: string, operar: () => void, planilha?: Planilha): Comando {
   let antes: FotoAba | null = null;
   let depois: FotoAba | null = null;
+  // Fórmulas de outras abas também são reescritas, então elas entram na foto.
+  const outras = (): Array<[Aba, Map<string, Celula>]> => (planilha ? planilha.abas.filter((a) => a !== aba).map((a) => [a, new Map(a.celulas)] as [Aba, Map<string, Celula>]) : []);
+  let outrasAntes: Array<[Aba, Map<string, Celula>]> = [];
+  let outrasDepois: Array<[Aba, Map<string, Celula>]> = [];
+  const volta = (l: Array<[Aba, Map<string, Celula>]>): void => {
+    for (const [a, m] of l) a.celulas = new Map(m);
+  };
   return {
     rotulo,
     fazer() {
       if (!depois) {
         antes = foto(aba);
+        outrasAntes = outras();
         operar();
         depois = foto(aba);
-      } else restaurar(aba, depois);
+        outrasDepois = outras();
+      } else {
+        restaurar(aba, depois);
+        volta(outrasDepois);
+      }
     },
     desfazer() {
       if (antes) restaurar(aba, antes);
+      volta(outrasAntes);
     },
   };
+}
+
+/** Reescreve as referências das fórmulas de todas as abas depois de inserir/excluir linhas ou colunas. */
+function ajustarFormulas(planilha: Planilha | undefined, aba: Aba, eixo: "l" | "c", em: number, n: number, modo: "inserir" | "excluir"): void {
+  if (!planilha) return;
+  for (const a of planilha.abas) {
+    for (const [k, cel] of a.celulas) {
+      if (cel.formula === undefined) continue;
+      const nova = deslocarReferencias(cel.formula, a.nome, aba.nome, eixo, em, n, modo);
+      if (nova !== cel.formula) a.celulas.set(k, { ...cel, formula: nova });
+    }
+  }
 }
 
 function deslocar(aba: Aba, eixo: "l" | "c", em: number, n: number, modo: "inserir" | "excluir"): void {
@@ -411,6 +483,25 @@ function deslocar(aba: Aba, eixo: "l" | "c", em: number, n: number, modo: "inser
     novasM.push(nm);
   }
   aba.mesclagens = novasM;
+  if (aba.condicionais) {
+    const mover = (i: Intervalo): Intervalo | null => {
+      const ini = i[a1];
+      const fim = i[a2];
+      const ni = modo === "inserir" ? (ini >= em ? ini + n : ini) : ini < em ? ini : ini >= em + n ? ini - n : em;
+      const nf = modo === "inserir" ? (fim >= em ? fim + n : fim) : fim < em ? fim : fim >= em + n ? fim - n : em - 1;
+      return nf < ni ? null : { ...i, [a1]: ni, [a2]: nf };
+    };
+    aba.condicionais = aba.condicionais.flatMap((r) => {
+      const intervalos = r.intervalos.map(mover).filter((x): x is Intervalo => x !== null);
+      if (!intervalos.length) return [];
+      const formulas = r.formulas?.map((f) => deslocarReferencias(f, aba.nome, aba.nome, eixo, em, n, modo));
+      return [{ ...r, intervalos, ...(formulas ? { formulas } : {}) }];
+    });
+  }
+  for (const o of [...(aba.graficos ?? []), ...(aba.imagens ?? [])]) {
+    const i = o[eixo];
+    o[eixo] = modo === "inserir" ? (i >= em ? i + n : i) : i < em ? i : Math.max(em, i - n);
+  }
   if (eixo === "l") {
     aba.alturasLinhas = remapMapa(aba.alturasLinhas);
     aba.ocultaLinhas = remapSet(aba.ocultaLinhas);
@@ -424,10 +515,17 @@ function deslocar(aba: Aba, eixo: "l" | "c", em: number, n: number, modo: "inser
   }
 }
 
-export const inserirLinhas = (aba: Aba, em: number, n = 1): Comando => comandoEstrutura(aba, "Inserir linhas", () => deslocar(aba, "l", em, n, "inserir"));
-export const excluirLinhas = (aba: Aba, em: number, n = 1): Comando => comandoEstrutura(aba, "Excluir linhas", () => deslocar(aba, "l", em, n, "excluir"));
-export const inserirColunas = (aba: Aba, em: number, n = 1): Comando => comandoEstrutura(aba, "Inserir colunas", () => deslocar(aba, "c", em, n, "inserir"));
-export const excluirColunas = (aba: Aba, em: number, n = 1): Comando => comandoEstrutura(aba, "Excluir colunas", () => deslocar(aba, "c", em, n, "excluir"));
+const estruturar = (aba: Aba, rotulo: string, eixo: "l" | "c", em: number, n: number, modo: "inserir" | "excluir", planilha?: Planilha): Comando =>
+  comandoEstrutura(aba, rotulo, () => {
+    deslocar(aba, eixo, em, n, modo);
+    ajustarFormulas(planilha, aba, eixo, em, n, modo);
+  }, planilha);
+
+/** Com `planilha`, as referências nas fórmulas (de qualquer aba) acompanham o deslocamento. */
+export const inserirLinhas = (aba: Aba, em: number, n = 1, planilha?: Planilha): Comando => estruturar(aba, "Inserir linhas", "l", em, n, "inserir", planilha);
+export const excluirLinhas = (aba: Aba, em: number, n = 1, planilha?: Planilha): Comando => estruturar(aba, "Excluir linhas", "l", em, n, "excluir", planilha);
+export const inserirColunas = (aba: Aba, em: number, n = 1, planilha?: Planilha): Comando => estruturar(aba, "Inserir colunas", "c", em, n, "inserir", planilha);
+export const excluirColunas = (aba: Aba, em: number, n = 1, planilha?: Planilha): Comando => estruturar(aba, "Excluir colunas", "c", em, n, "excluir", planilha);
 
 // ---------------------------------------------------------------- histórico
 

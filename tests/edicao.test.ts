@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
-import { mudancasBordas, mudancasOrdenar, mudancasPreencher, ocultarReexibir, Historico, alternarEstilo, comandoCelulas, desmesclar, estiloDerivado, excluirColunas, excluirLinhas, inserirColunas, inserirLinhas, interpretar, mesclar, mudancaEstilo, mudancaLimpar, mudancaTexto, serialDeData } from "../src/edicao";
+import { recalcular } from "../src/formulas";
+import { ajustarCasasDecimais } from "../src/numfmt";
+import { mudancasAutoSoma, mudancasLimparFormato, mudancasBordas, mudancasOrdenar, mudancasPreencher, ocultarReexibir, Historico, alternarEstilo, comandoCelulas, desmesclar, estiloDerivado, excluirColunas, excluirLinhas, inserirColunas, inserirLinhas, interpretar, mesclar, mudancaEstilo, mudancaLimpar, mudancaTexto, serialDeData } from "../src/edicao";
 import { lerXlsx } from "../src/xlsx";
 import { EN_US, PT_BR } from "../src/numfmt";
 import { chave } from "../src/model";
@@ -73,13 +75,19 @@ describe("editar células e desfazer", () => {
     new Historico().executar(comandoCelulas("x", [mudancaTexto(p, a, 0, 3, "30%")]));
     expect(a.celulas.get(chave(0, 3))?.texto).toBe("R$ 0,30");
   });
-  it("fórmula digitada é guardada mas ainda não calculada", () => {
+  it("fórmula digitada é guardada no formato do arquivo e calculada", () => {
     const p = nova();
     const a = p.abas[0]!;
-    new Historico().executar(comandoCelulas("x", [mudancaTexto(p, a, 9, 0, "=1+1")]));
-    const c = a.celulas.get(chave(9, 0))!;
-    expect(c.formula).toBe("1+1");
-    expect(c.erro).toBe(true);
+    new Historico().executar(comandoCelulas("x", [mudancaTexto(p, a, 9, 0, "=SOMA(2;3)*2")]));
+    expect(a.celulas.get(chave(9, 0))!.formula).toBe("SUM(2,3)*2");
+    recalcular(p);
+    expect(a.celulas.get(chave(9, 0))).toMatchObject({ valor: 10, texto: "10" });
+  });
+  it("fórmula mal escrita vira #NAME? em vez de travar", () => {
+    const p = nova();
+    const a = p.abas[0]!;
+    new Historico().executar(comandoCelulas("x", [mudancaTexto(p, a, 9, 0, "=SOMA(2;")]));
+    expect(a.celulas.get(chave(9, 0))).toMatchObject({ erro: true, texto: "#NAME?" });
   });
   it("limpar mantém o estilo; fazer algo novo apaga o 'refazer'", () => {
     const p = nova();
@@ -288,5 +296,42 @@ describe("ordenar, preencher e ocultar", () => {
     expect(a.ocultaLinhas.has(3)).toBe(true);
     h.executar(ocultarReexibir(a, "colunas", 1, 1, true));
     expect(a.ocultaColunas.has(1)).toBe(true);
+  });
+});
+
+describe("casas decimais, limpar formato e Σ", () => {
+  it("aumentar e diminuir casas decimais", () => {
+    expect(ajustarCasasDecimais("General", 1)).toBe("0.0");
+    expect(ajustarCasasDecimais("General", -1)).toBe("General");
+    expect(ajustarCasasDecimais("0", 1)).toBe("0.0");
+    expect(ajustarCasasDecimais("0.00", 1)).toBe("0.000");
+    expect(ajustarCasasDecimais("0.00", -1)).toBe("0.0");
+    expect(ajustarCasasDecimais("0.0", -1)).toBe("0");
+    expect(ajustarCasasDecimais("0", -1)).toBe("0");
+    expect(ajustarCasasDecimais('"R$" #,##0.00', 1)).toBe('"R$" #,##0.000');
+    expect(ajustarCasasDecimais('"R$" #,##0.00', -1)).toBe('"R$" #,##0.0');
+    expect(ajustarCasasDecimais("0%", 1)).toBe("0.0%");
+    expect(ajustarCasasDecimais('"0,0" 0.0', 1)).toBe('"0,0" 0.00');
+    expect(ajustarCasasDecimais("dd/mm/yyyy", 1)).toBe("dd/mm/yyyy");
+  });
+  it("limpar formato volta ao padrão e mantém o valor", () => {
+    const p = nova();
+    const a = p.abas[0]!;
+    new Historico().executar(comandoCelulas("l", mudancasLimparFormato(p, a, { l1: 0, c1: 3, l2: 0, c2: 3 })));
+    expect(a.celulas.get(chave(0, 3))).toMatchObject({ valor: 1234.5, texto: "1234,5", estilo: 0 });
+  });
+  it("Σ soma a coluna acima, ou a linha à esquerda, ou cada coluna da seleção", () => {
+    const p = nova();
+    const a = p.abas[0]!;
+    const h = new Historico();
+    h.executar(comandoCelulas("d", [mudancaTexto(p, a, 20, 5, "1"), mudancaTexto(p, a, 21, 5, "2"), mudancaTexto(p, a, 22, 5, "3"), mudancaTexto(p, a, 20, 6, "10"), mudancaTexto(p, a, 21, 6, "20")]));
+    h.executar(comandoCelulas("s", mudancasAutoSoma(p, a, { l1: 23, c1: 5, l2: 23, c2: 5 })));
+    expect(a.celulas.get(chave(23, 5))!.formula).toBe("SUM(F21:F23)");
+    h.executar(comandoCelulas("s", mudancasAutoSoma(p, a, { l1: 20, c1: 5, l2: 22, c2: 6 })));
+    expect(a.celulas.get(chave(23, 6))!.formula).toBe("SUM(G21:G23)");
+    h.executar(comandoCelulas("d", [mudancaTexto(p, a, 30, 0, "4"), mudancaTexto(p, a, 30, 1, "5")]));
+    h.executar(comandoCelulas("s", mudancasAutoSoma(p, a, { l1: 30, c1: 2, l2: 30, c2: 2 })));
+    expect(a.celulas.get(chave(30, 2))!.formula).toBe("SUM(A31:B31)");
+    expect(mudancasAutoSoma(p, a, { l1: 50, c1: 9, l2: 50, c2: 9 })).toEqual([]);
   });
 });

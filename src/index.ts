@@ -10,3 +10,7 @@ export { escreverXlsx } from "./escrever";
 export { interpretar, Historico, serialDeData } from "./edicao";
 export { paraTSV, deTSV } from "./colar";
 export type { Intervalo } from "./model";
+export { recalcular, analisar, avaliar, formulaParaTela, formulaDeTela, deslocarReferencias } from "./formulas";
+export type { Grafico, SerieGrafico, TipoGrafico, Imagem, Flutuante, RegraCondicional, EstiloCondicional, Cfvo, Borda, Mesclagem, Valor } from "./model";
+export { criarAvaliador, type Avaliador, type Efeito } from "./condicional";
+export type { TipoRapido } from "./regrasRapidas";

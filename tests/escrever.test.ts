@@ -39,7 +39,7 @@ describe("gravar .xlsx", () => {
     expect(q.celulas.get(chave(11, 1))!.valor).toBe('Olá & <mundo> "x"');
     expect(q.celulas.get(chave(12, 1))!.valor).toBe(12.5);
     expect(q.celulas.get(chave(13, 1))!.valor).toBe(true);
-    expect(q.celulas.get(chave(14, 1))!.formula).toBe("SOMA(B1:B2)");
+    expect(q.celulas.get(chave(14, 1))!.formula).toBe("SUM(B1:B2)");
     expect(s.estilos[q.celulas.get(chave(11, 1))!.estilo]).toMatchObject({ negrito: true, cor: "#FF0000", corAutomatica: false, fundo: "#FFFF00", formato: "0.00", alinhamentoH: "center", quebra: true });
     expect(q.mesclagens[0]).toEqual({ l1: 5, c1: 0, l2: 6, c2: 2 });
   });
