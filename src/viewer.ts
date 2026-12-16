@@ -4,6 +4,7 @@ import { escreverXlsx } from "./escrever";
 import { formulaParaTela, recalcular } from "./formulas";
 import { deTSV, paraTSV } from "./colar";
 import { expandirMesclagens, intervaloEntre, moverSeta, regiaoAtual, semCabecalho, type Posicao, type Tecla } from "./selecao";
+import { carregarFonte, fontesDoComputador, permissaoDeFontesConcedida, pilhaDeFonte, podeLerFontesDoComputador } from "./fontes";
 import { criarAvaliador, type Avaliador, type Efeito } from "./condicional";
 import { PERGUNTAS, regraRapida, type TipoRapido } from "./regrasRapidas";
 import { ancoraDePosicao, dadosDoGrafico, desenharGrafico, graficoDaSelecao, posicaoAbsoluta } from "./grafico";
@@ -30,6 +31,8 @@ export interface OpcoesVisualizador extends OpcoesLeitura {
   carregando?: boolean | OpcoesCarregando;
   /** Permite editar células (digitar, formatar, desfazer, colar, salvar). Padrão: não — só visualiza. */
   editavel?: boolean;
+  /** Baixar do Google Fonts as gratuitas que faltarem (e as equivalentes das do Office). Ligado por padrão. */
+  fontesDaWeb?: boolean;
   /** Chamado depois de qualquer alteração feita pela pessoa. */
   aoAlterar?: () => void;
   /** Chamado ao salvar com os bytes do .xlsx. Sem isso, o navegador baixa o arquivo. */
@@ -89,7 +92,7 @@ function buscar(pos: number[], valor: number): number {
 }
 
 function fonteCss(est: Estilo): string {
-  return `${est.italico ? "italic " : ""}${est.negrito ? "bold " : ""}${est.tamanho * PX}px "${est.fonte}", Calibri, Arial, sans-serif`;
+  return `${est.italico ? "italic " : ""}${est.negrito ? "bold " : ""}${est.tamanho * PX}px ${pilhaDeFonte(est.fonte)}`;
 }
 
 export class VisualizadorPlanilha {
@@ -132,6 +135,8 @@ export class VisualizadorPlanilha {
   #arraste: { tipo: "col" | "lin"; indice: number; inicio: number; tamanho: number } | null = null;
   #graficoSel: Flutuante | null = null;
   #avaliador: Avaliador | null = null;
+  #fontesLocais: string[] = [];
+  #fontesNegadas = false;
   readonly #imagens = new WeakMap<Uint8Array, ImageBitmap | null>();
   #arrasteGrafico: ArrasteGrafico | null = null;
 
@@ -246,6 +251,12 @@ export class VisualizadorPlanilha {
     this.#observador = new ResizeObserver(() => this.#agendar());
     this.#observador.observe(area);
     this.#atualizarFaixa();
+    // permissão dada numa visita anterior: já mostra as fontes do computador, sem perguntar
+    if (opcoes.editavel && opcoes.faixa && podeLerFontesDoComputador()) {
+      void permissaoDeFontesConcedida().then((sim) => {
+        if (sim) void this.usarFontesDoComputador();
+      });
+    }
   }
 
   /** Abre a partir dos bytes de um .xlsx. Mostra a tela de carregamento enquanto lê. */
@@ -284,6 +295,7 @@ export class VisualizadorPlanilha {
   }
 
   definirPlanilha(p: Planilha): void {
+    this.#carregarFontes(["Calibri", ...p.estilos.map((e) => e.fonte)]);
     this.#planilha = p;
     // Planilha gerada por script costuma trazer fórmulas sem o valor calculado: calcula só essas.
     recalcular(p, { regiao: this.#regiao, somenteSemValor: true });
@@ -813,7 +825,11 @@ export class VisualizadorPlanilha {
         this.#pincel = this.#pincel ? null : (this.#estiloAtivo() ?? null);
         this.#atualizarFaixa();
       },
-      fonte: (nome) => this.#formatar({ fonte: nome }),
+      fonte: (nome) => {
+        this.#formatar({ fonte: nome });
+        this.#carregarFontes([nome]);
+      },
+      fontesDoComputador: () => void this.usarFontesDoComputador(),
       tamanhoPasso: (d) => {
         const atual = this.#estiloAtivo()?.tamanho ?? 11;
         const lista = TAMANHOS_DA_FAIXA;
@@ -865,6 +881,8 @@ export class VisualizadorPlanilha {
       sublinhado: !!e?.sublinhado,
       tachado: !!e?.tachado,
       fonte: e?.fonte ?? "Calibri",
+      fontesLocais: this.#fontesLocais,
+      acessoAsFontes: !podeLerFontesDoComputador() ? "indisponivel" : this.#fontesLocais.length ? "liberado" : this.#fontesNegadas ? "negado" : "pedir",
       tamanho: e?.tamanho ?? 11,
       alinhamentoH: e?.alinhamentoH ?? "general",
       alinhamentoV: e?.alinhamentoV ?? "bottom",
@@ -1049,7 +1067,7 @@ export class VisualizadorPlanilha {
     st.top = `${topo * z}px`;
     st.width = `${Math.max(x[c2 + 1]! - x[e.c]!, 80) * z}px`;
     st.height = `${(y[l2 + 1]! - y[e.l]!) * z}px`;
-    st.font = `${(est?.tamanho ?? 11) * PX * z}px "${est?.fonte ?? "Calibri"}", Calibri, Arial, sans-serif`;
+    st.font = `${(est?.tamanho ?? 11) * PX * z}px ${pilhaDeFonte(est?.fonte ?? "Calibri")}`;
   }
 
   #teclarEditor(e: KeyboardEvent): void {
@@ -1953,6 +1971,26 @@ export class VisualizadorPlanilha {
     // a regra nova passa na frente das que já existem
     const regra = regraRapida(tipo, intervalo, dadas, 1, this.#regiao.decimal);
     this.#trocarRegras("Formatação condicional", [regra, ...atuais.map((x) => ({ ...x, prioridade: x.prioridade + 1 }))]);
+  }
+
+  /** Baixa as gratuitas que faltam e redesenha quando chegarem. */
+  #carregarFontes(nomes: string[]): void {
+    if (this.#opcoes.fontesDaWeb === false) return;
+    for (const nome of new Set(nomes)) {
+      void carregarFonte(nome).then((ok) => {
+        if (ok) this.#agendar();
+      });
+    }
+  }
+
+  /** Lê as fontes instaladas no computador de quem está usando (o navegador pede a permissão). */
+  async usarFontesDoComputador(): Promise<boolean> {
+    const nomes = await fontesDoComputador();
+    this.#fontesNegadas = !nomes;
+    if (nomes) this.#fontesLocais = nomes;
+    this.#atualizarBarra();
+    this.#agendar();
+    return !!nomes;
   }
 
   /** Caixa própria para pedir um valor (o `prompt` do navegador trava a página e não segue o tema). null = cancelou. */

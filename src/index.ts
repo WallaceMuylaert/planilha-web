@@ -14,3 +14,4 @@ export { recalcular, analisar, avaliar, formulaParaTela, formulaDeTela, deslocar
 export type { Grafico, SerieGrafico, TipoGrafico, Imagem, Flutuante, RegraCondicional, EstiloCondicional, Cfvo, Borda, Mesclagem, Valor } from "./model";
 export { criarAvaliador, type Avaliador, type Efeito } from "./condicional";
 export type { TipoRapido } from "./regrasRapidas";
+export { FONTES_GRATUITAS, carregarFonte, fontesDoComputador, podeLerFontesDoComputador } from "./fontes";

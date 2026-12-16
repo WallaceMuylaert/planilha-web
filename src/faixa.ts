@@ -1,4 +1,5 @@
 import { v } from "./tema";
+import { FONTES_GRATUITAS } from "./fontes";
 import type { TipoGrafico } from "./model";
 import type { TipoRapido } from "./regrasRapidas";
 
@@ -15,6 +16,7 @@ export interface AcoesEdicao {
   pincel(): void;
   alternar(campo: CampoBooleano): void;
   fonte(nome: string): void;
+  fontesDoComputador(): void;
   tamanho(n: number): void;
   tamanhoPasso(delta: 1 | -1): void;
   corFonte(cor: string): void;
@@ -48,6 +50,8 @@ export interface EstadoEdicao {
   sublinhado: boolean;
   tachado: boolean;
   fonte: string;
+  fontesLocais: string[];
+  acessoAsFontes: "pedir" | "liberado" | "negado" | "indisponivel";
   tamanho: number;
   alinhamentoH: string;
   alinhamentoV: string;
@@ -387,7 +391,11 @@ export function criarFaixa(a: AcoesFaixa): Faixa {
     ctl.pincel = g(botao("Pincel de formatação", "Copia a formatação da célula e aplica na próxima seleção", depois(ed.pincel), { icone: "pincel" }));
     dependemDeSelecao.push(bCopiar);
 
-    ctl.fonte = seletor("Fonte", FONTES_DA_FAIXA.map((f) => [f, f] as [string, string]), (x) => depois(() => ed.fonte(x))(), "118px");
+    ctl.fonte = seletor("Fonte", FONTES_DA_FAIXA.map((f) => [f, f] as [string, string]), (x) => {
+      if (x !== "__computador") return depois(() => ed.fonte(x))();
+      ctl.fonte!.value = fonteAtual;
+      ed.fontesDoComputador(); // direto do evento: o navegador só pede permissão a partir de um clique
+    }, "118px");
     ctl.tamanho = seletor("Tamanho da fonte", TAMANHOS_DA_FAIXA.map((n) => [String(n), String(n)] as [string, string]), (x) => depois(() => ed.tamanho(Number(x)))(), "52px");
     const maisF = g(botao("Aumentar fonte", "Aumenta o tamanho da fonte", depois(() => ed.tamanhoPasso(1)), { icone: "maisFonte" }));
     const menosF = g(botao("Diminuir fonte", "Diminui o tamanho da fonte", depois(() => ed.tamanhoPasso(-1)), { icone: "menosFonte" }));
@@ -519,6 +527,32 @@ export function criarFaixa(a: AcoesFaixa): Faixa {
     b.disabled = !ok;
     b.style.opacity = ok ? "1" : "0.45";
   };
+  let fonteAtual = "Calibri";
+  let chaveDasFontes = "";
+  const montarFontes = (x: EstadoEdicao): void => {
+    fonteAtual = x.fonte;
+    const todas = [...FONTES_DA_FAIXA, ...FONTES_GRATUITAS, ...x.fontesLocais];
+    const extra = todas.includes(x.fonte) ? "" : x.fonte;
+    const chave = `${x.acessoAsFontes}|${x.fontesLocais.length}|${extra}`;
+    if (chave === chaveDasFontes) return;
+    chaveDasFontes = chave;
+    const grupoDe = (rotulo: string, nomes: string[]): HTMLOptGroupElement => {
+      const g = document.createElement("optgroup");
+      g.label = rotulo;
+      g.append(...nomes.map((n) => new Option(n, n)));
+      return g;
+    };
+    const comuns = new Set(FONTES_DA_FAIXA);
+    const itens: Node[] = [grupoDe("Comuns", [...(extra ? [extra] : []), ...FONTES_DA_FAIXA]), grupoDe("Gratuitas", FONTES_GRATUITAS.filter((f) => !comuns.has(f)))];
+    if (x.acessoAsFontes === "liberado") itens.push(grupoDe("Deste computador", x.fontesLocais));
+    else {
+      const texto = x.acessoAsFontes === "pedir" ? "Usar fontes deste computador…" : x.acessoAsFontes === "negado" ? "Fontes do computador: permissão negada" : "Fontes do computador: precisa de Chrome/Edge e HTTPS";
+      const o = new Option(texto, "__computador");
+      o.disabled = x.acessoAsFontes !== "pedir";
+      itens.push(o);
+    }
+    ctl.fonte!.replaceChildren(...itens);
+  };
   return {
     el: raiz,
     atualizar(e) {
@@ -549,7 +583,7 @@ export function criarFaixa(a: AcoesFaixa): Faixa {
         marcar(ctl.quebra, x.quebra);
         marcar(ctl.mesclar, x.mesclada);
         marcar(ctl.pincel, x.pincelAtivo);
-        if (!Array.from(ctl.fonte!.options).some((o) => o.value === x.fonte)) ctl.fonte!.append(new Option(x.fonte, x.fonte));
+        montarFontes(x);
         ctl.fonte!.value = x.fonte;
         if (!Array.from(ctl.tamanho!.options).some((o) => o.value === String(x.tamanho))) ctl.tamanho!.append(new Option(String(x.tamanho), String(x.tamanho)));
         ctl.tamanho!.value = String(x.tamanho);

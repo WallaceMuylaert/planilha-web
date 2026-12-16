@@ -520,6 +520,41 @@ console.log("Imagens e formatação condicional");
   await p.close();
 }
 
+console.log("Fontes");
+{
+  const pedidas = [];
+  const p = await b.newPage({ viewport: { width: 1200, height: 820 } });
+  const erros = [];
+  p.on("pageerror", (e) => erros.push(e.message));
+  // sem depender da internet: responde o Google Fonts aqui e finge a API de fontes locais
+  await p.route("https://fonts.googleapis.com/**", (r) => {
+    pedidas.push(new URL(r.request().url()).searchParams.get("family").split(":")[0]);
+    return r.fulfill({ contentType: "text/css", body: "" });
+  });
+  await p.addInitScript(() => { window.queryLocalFonts = async () => [{ family: "Minha Fonte" }, { family: "Minha Fonte" }, { family: "Outra Local" }]; });
+  await p.goto(`${URL_BASE}?teste=1`);
+  await p.waitForFunction(() => window.__v?.planilha);
+  await p.waitForTimeout(300);
+  ok(pedidas.includes("Carlito"), "baixa a equivalente da Calibri");
+  const opcoes = () => p.evaluate(() => [...document.querySelector('select[aria-label="Fonte"]').options].map((o) => o.value));
+  await clicar(p, 20, 0);
+  await p.keyboard.type("oi");
+  await p.keyboard.press("Enter");
+  await clicar(p, 20, 0);
+  ok((await opcoes()).includes("Roboto Mono"), "a lista tem as fontes gratuitas");
+  await p.selectOption('select[aria-label="Fonte"]', "Lora");
+  await p.waitForTimeout(200);
+  ok((await celula(p, 20, 0)).estilo.fonte === "Lora" && pedidas.includes("Lora"), "escolher uma gratuita aplica e baixa");
+  await p.selectOption('select[aria-label="Fonte"]', "__computador");
+  await p.waitForTimeout(200);
+  ok((await opcoes()).filter((o) => o === "Minha Fonte").length === 1, "com permissão, lista as fontes do computador sem repetir");
+  await p.selectOption('select[aria-label="Fonte"]', "Minha Fonte");
+  ok((await celula(p, 20, 0)).estilo.fonte === "Minha Fonte", "aplica a fonte do computador");
+  ok(!pedidas.includes("Minha Fonte"), "nome de fonte local não é enviado à internet");
+  ok(erros.length === 0, `sem erros ${erros.join(" | ")}`);
+  await p.close();
+}
+
 await b.close();
 console.log(`\n${total - falhas}/${total} verificações ok`);
 process.exit(falhas ? 1 : 0);

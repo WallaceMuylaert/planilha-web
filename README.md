@@ -65,6 +65,12 @@ As **imagens** do arquivo aparecem no lugar; na edição, **Inserir → Imagem**
 
 A **formatação condicional** é mostrada e gravada: comparação com valores, texto, duplicados, maiores/menores, acima da média, fórmula, barras de dados, escala de cores e conjuntos de ícones. Na edição há um menu na aba **Início** para criar e limpar regras. Os ícones são desenhados de forma simplificada (setas ou bolinhas) e as extensões do Excel 2010+ para barras de dados são ignoradas.
 
+## Fontes
+
+- **Do computador:** na lista de fontes, **Usar fontes deste computador…** lê as instaladas (o navegador pede permissão). Só no Chrome/Edge de computador e em página HTTPS ou `localhost`. Os nomes e arquivos não saem do navegador.
+- **Gratuitas:** a lista traz fontes do Google Fonts, baixadas quando usadas. Calibri, Cambria, Arial, Times New Roman e Courier New têm equivalentes de mesma medida (Carlito, Caladea, Arimo, Tinos, Cousine) para o texto ocupar o mesmo espaço onde a original não existe.
+- **Privacidade:** baixar do Google Fonts envia o IP da pessoa ao Google. Só os nomes da lista fixa são pedidos, nunca um nome qualquer vindo do arquivo. Para não acessar a internet: `fontesDaWeb: false`.
+
 ## Faixa de ferramentas
 
 Com `faixa: true`, o visualizador mostra uma faixa como a do Excel, com as abas **Início** e **Exibir**:
