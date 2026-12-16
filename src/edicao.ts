@@ -194,6 +194,82 @@ export function mudancasBordas(planilha: Planilha, aba: Aba, i: Intervalo, tipo:
   });
 }
 
+// ---------------------------------------------------------------- ordenar, preencher, ocultar
+
+const vazioV = (x: Valor | undefined): boolean => x === null || x === undefined || x === "";
+const rank = (x: Valor | undefined): number => (vazioV(x) ? 3 : typeof x === "number" ? 0 : typeof x === "string" ? 1 : 2);
+
+/** Ordena as linhas do intervalo pela coluna `col`. Números, depois texto, depois lógicos; vazias sempre por último (como o Excel). */
+export function mudancasOrdenar(aba: Aba, i: Intervalo, col: number, crescente: boolean): Mudanca[] {
+  if (aba.mesclagens.some((m) => m.l1 <= i.l2 && m.l2 >= i.l1 && m.c1 <= i.c2 && m.c2 >= i.c1)) return [];
+  const linhas: Array<{ de: number; cels: Array<Celula | undefined> }> = [];
+  for (let l = i.l1; l <= i.l2; l++) {
+    const cels: Array<Celula | undefined> = [];
+    for (let c = i.c1; c <= i.c2; c++) cels.push(aba.celulas.get(chave(l, c)));
+    linhas.push({ de: l, cels });
+  }
+  const k = col - i.c1;
+  const ordenadas = [...linhas].sort((a, b) => {
+    const va = a.cels[k]?.valor;
+    const vb = b.cels[k]?.valor;
+    const ra = rank(va);
+    const rb = rank(vb);
+    if (ra === 3 || rb === 3) return ra === rb ? a.de - b.de : ra === 3 ? 1 : -1;
+    let r: number;
+    if (ra !== rb) r = ra - rb;
+    else if (typeof va === "string" && typeof vb === "string") r = va.localeCompare(vb, "pt-BR", { sensitivity: "base", numeric: true });
+    else r = Number(va) - Number(vb);
+    return (crescente ? r : -r) || a.de - b.de;
+  });
+  const m: Mudanca[] = [];
+  ordenadas.forEach((o, n) => {
+    const l = i.l1 + n;
+    o.cels.forEach((cel, j) => {
+      const c = i.c1 + j;
+      if (aba.celulas.get(chave(l, c)) !== cel) m.push(mudanca(aba, l, c, cel));
+    });
+  });
+  return m;
+}
+
+/** Ctrl+D / Ctrl+R: repete a primeira linha (ou coluna) da seleção nas demais. */
+export function mudancasPreencher(aba: Aba, i: Intervalo, sentido: "baixo" | "direita"): Mudanca[] {
+  const m: Mudanca[] = [];
+  if (sentido === "baixo") {
+    for (let c = i.c1; c <= i.c2; c++) {
+      const origem = aba.celulas.get(chave(i.l1, c));
+      for (let l = i.l1 + 1; l <= i.l2; l++) m.push(mudanca(aba, l, c, origem ? { ...origem } : undefined));
+    }
+  } else {
+    for (let l = i.l1; l <= i.l2; l++) {
+      const origem = aba.celulas.get(chave(l, i.c1));
+      for (let c = i.c1 + 1; c <= i.c2; c++) m.push(mudanca(aba, l, c, origem ? { ...origem } : undefined));
+    }
+  }
+  return m;
+}
+
+/** Oculta ou reexibe linhas/colunas. Reexibir também alcança as vizinhas, porque uma oculta não dá para selecionar. */
+export function ocultarReexibir(aba: Aba, eixo: "linhas" | "colunas", de: number, ate: number, ocultar: boolean): Comando {
+  const alvo = (): Set<number> => (eixo === "linhas" ? aba.ocultaLinhas : aba.ocultaColunas);
+  const antes = new Set(alvo());
+  return {
+    rotulo: ocultar ? "Ocultar" : "Reexibir",
+    fazer() {
+      const s = alvo();
+      for (let k = ocultar ? de : Math.max(0, de - 1); k <= (ocultar ? ate : ate + 1); k++) {
+        if (ocultar) s.add(k);
+        else s.delete(k);
+      }
+    },
+    desfazer() {
+      const s = alvo();
+      s.clear();
+      for (const k of antes) s.add(k);
+    },
+  };
+}
+
 // ---------------------------------------------------------------- mesclagem
 
 export function mesclar(aba: Aba, i: Intervalo): Comando {

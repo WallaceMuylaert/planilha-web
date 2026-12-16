@@ -16,7 +16,7 @@ const ok = (cond, msg) => {
 };
 
 async function abrir(query = "") {
-  const p = await b.newPage({ viewport: { width: 1200, height: 700 } });
+  const p = await b.newPage({ viewport: { width: 1200, height: 820 } });
   const erros = [];
   p.on("pageerror", (e) => erros.push(e.message));
   p.on("console", (m) => m.type() === "error" && erros.push(m.text()));
@@ -138,11 +138,11 @@ console.log("Faixa, estrutura e salvar");
   const p = await abrir();
   await clicar(p, 6, 1);
   const antes = await celula(p, 6, 1);
-  await p.getByRole("button", { name: "+ Linha" }).click();
+  await p.getByRole("button", { name: "Inserir linha" }).click();
   ok((await celula(p, 7, 1))?.valor === antes.valor && (await celula(p, 6, 1)) === null, "+ Linha empurra o conteúdo para baixo");
   await p.getByRole("button", { name: "Desfazer", exact: true }).click();
   ok((await celula(p, 6, 1))?.valor === antes.valor, "botão Desfazer devolve");
-  await p.getByRole("button", { name: "N", exact: true }).click();
+  await p.getByRole("button", { name: "Negrito" }).click();
   ok((await celula(p, 6, 1))?.estilo.negrito !== antes.estilo.negrito, "botão N alterna negrito");
   await p.locator('select[title="Formato do número"]').selectOption("0%");
   ok((await celula(p, 6, 1))?.estilo.formato === "0%", "seletor de formato aplica");
@@ -156,6 +156,33 @@ console.log("Faixa, estrutura e salvar");
   ok(gravado.abas.length >= 1 && gravado.n > 10 && gravado.b === "0%", "exportar gera .xlsx que o leitor abre com as edições");
   const [download] = await Promise.all([p.waitForEvent("download"), p.getByRole("button", { name: "Salvar .xlsx" }).click()]);
   ok(download.suggestedFilename() === "planilha.xlsx", "botão Salvar baixa planilha.xlsx");
+  ok(p.erros.length === 0, `sem erros no console ${p.erros.join(" | ")}`);
+  await p.close();
+}
+
+console.log("Abas da faixa");
+{
+  const p = await abrir();
+  const abas = await p.evaluate(() => [...document.querySelectorAll("button")].map((b) => b.textContent).filter((t) => ["Início", "Dados", "Layout", "Exibir"].includes(t)));
+  ok(abas.join() === "Início,Dados,Layout,Exibir", `abas: ${abas.join()}`);
+  // classificar: coluna C (T1) das linhas 6 a 10, do maior para o menor
+  await clicar(p, 5, 2);
+  await p.keyboard.press("Shift+ArrowDown");
+  await p.keyboard.press("Shift+ArrowDown");
+  await p.keyboard.press("Shift+ArrowDown");
+  await p.keyboard.press("Shift+ArrowDown");
+  await p.getByRole("button", { name: "Dados", exact: true }).click();
+  await p.getByRole("button", { name: "Classificar Z→A" }).click();
+  const v1 = await p.evaluate(() => [5, 6, 7, 8, 9].map((l) => window.__v.planilha.abas[0].celulas.get(`${l},2`)?.valor));
+  ok(v1.every((x, k) => k === 0 || x <= v1[k - 1]), `classificar Z→A ordena (${v1})`);
+  await p.keyboard.press("Control+z");
+  await p.getByRole("button", { name: "Layout", exact: true }).click();
+  await p.getByRole("button", { name: "Ocultar linhas" }).click();
+  ok(await p.evaluate(() => window.__v.planilha.abas[0].ocultaLinhas.has(9)), "ocultar linhas esconde a linha selecionada");
+  await p.getByRole("button", { name: "Reexibir linhas" }).click();
+  ok(!(await p.evaluate(() => window.__v.planilha.abas[0].ocultaLinhas.has(9))), "reexibir mostra de novo");
+  await p.getByRole("button", { name: "Início", exact: true }).click();
+  await p.keyboard.press("Control+d");
   ok(p.erros.length === 0, `sem erros no console ${p.erros.join(" | ")}`);
   await p.close();
 }

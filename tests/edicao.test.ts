@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { mudancasBordas, Historico, alternarEstilo, comandoCelulas, desmesclar, estiloDerivado, excluirColunas, excluirLinhas, inserirColunas, inserirLinhas, interpretar, mesclar, mudancaEstilo, mudancaLimpar, mudancaTexto, serialDeData } from "../src/edicao";
+import { mudancasBordas, mudancasOrdenar, mudancasPreencher, ocultarReexibir, Historico, alternarEstilo, comandoCelulas, desmesclar, estiloDerivado, excluirColunas, excluirLinhas, inserirColunas, inserirLinhas, interpretar, mesclar, mudancaEstilo, mudancaLimpar, mudancaTexto, serialDeData } from "../src/edicao";
 import { lerXlsx } from "../src/xlsx";
 import { EN_US, PT_BR } from "../src/numfmt";
 import { chave } from "../src/model";
@@ -233,5 +233,60 @@ describe("bordas e formatos da faixa", () => {
     }
     expect(formatarValor(45292, "dd/mm/yyyy")).toBe("01/01/2024");
     expect(formatarValor(0.5, "hh:mm")).toBe("12:00");
+  });
+});
+
+describe("ordenar, preencher e ocultar", () => {
+  const montar = () => {
+    const p = nova();
+    const a = p.abas[0]!;
+    const h = new Historico();
+    const dados: Array<[string, string]> = [["b", "3"], ["a", "10"], ["c", ""], ["d", "2"]];
+    h.executar(comandoCelulas("d", dados.flatMap(([t, n], k) => [mudancaTexto(p, a, 20 + k, 5, t), ...(n ? [mudancaTexto(p, a, 20 + k, 6, n)] : [])])));
+    return { p, a, h };
+  };
+  const col = (a: ReturnType<typeof nova>["abas"][number], c: number) => [20, 21, 22, 23].map((l) => a.celulas.get(chave(l, c))?.valor ?? null);
+
+  it("ordena as linhas inteiras pela coluna, vazias por último, e desfaz", () => {
+    const { a, h } = montar();
+    h.executar(comandoCelulas("o", mudancasOrdenar(a, { l1: 20, c1: 5, l2: 23, c2: 6 }, 6, true)));
+    expect(col(a, 6)).toEqual([2, 3, 10, null]);
+    expect(col(a, 5)).toEqual(["d", "b", "a", "c"]);
+    h.executar(comandoCelulas("o", mudancasOrdenar(a, { l1: 20, c1: 5, l2: 23, c2: 6 }, 6, false)));
+    expect(col(a, 6)).toEqual([10, 3, 2, null]);
+    h.desfazer();
+    h.desfazer();
+    expect(col(a, 5)).toEqual(["b", "a", "c", "d"]);
+  });
+  it("texto ordena sem diferenciar maiúsculas/acentos (empate mantém a ordem) e números vêm antes de texto", () => {
+    const p = nova();
+    const a = p.abas[0]!;
+    new Historico().executar(comandoCelulas("d", ["b", "Á", "5", "a"].map((t, k) => mudancaTexto(p, a, 20 + k, 5, t))));
+    new Historico().executar(comandoCelulas("o", mudancasOrdenar(a, { l1: 20, c1: 5, l2: 23, c2: 5 }, 5, true)));
+    expect([20, 21, 22, 23].map((l) => a.celulas.get(chave(l, 5))?.valor)).toEqual([5, "Á", "a", "b"]);
+  });
+  it("não ordena se a área tem células mescladas", () => {
+    const a = nova().abas[0]!;
+    expect(mudancasOrdenar(a, { l1: 3, c1: 0, l2: 6, c2: 2 }, 0, true)).toEqual([]);
+  });
+  it("preenche para baixo e à direita copiando valor e estilo", () => {
+    const p = nova();
+    const a = p.abas[0]!;
+    new Historico().executar(comandoCelulas("p", mudancasPreencher(a, { l1: 0, c1: 3, l2: 2, c2: 3 }, "baixo")));
+    expect(a.celulas.get(chave(2, 3))).toMatchObject({ valor: 1234.5, texto: "R$ 1.234,50" });
+    new Historico().executar(comandoCelulas("p", mudancasPreencher(a, { l1: 0, c1: 0, l2: 0, c2: 2 }, "direita")));
+    expect(a.celulas.get(chave(0, 2))?.valor).toBe("Região");
+  });
+  it("oculta e reexibe linhas e colunas, com desfazer", () => {
+    const a = nova().abas[0]!;
+    const h = new Historico();
+    h.executar(ocultarReexibir(a, "linhas", 2, 3, true));
+    expect([...a.ocultaLinhas].sort()).toEqual([2, 3]);
+    h.executar(ocultarReexibir(a, "linhas", 4, 4, false)); // alcança a vizinha de cima (3)
+    expect(a.ocultaLinhas.has(3)).toBe(false);
+    h.desfazer();
+    expect(a.ocultaLinhas.has(3)).toBe(true);
+    h.executar(ocultarReexibir(a, "colunas", 1, 1, true));
+    expect(a.ocultaColunas.has(1)).toBe(true);
   });
 });

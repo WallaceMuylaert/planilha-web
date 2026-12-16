@@ -75,3 +75,32 @@ export function moverSeta(aba: Aba, p: Posicao, tecla: Tecla, ctrl: boolean): Po
   if (ctrl) return irParaBorda(aba, p, dl, dc);
   return { l: Math.min(MAX_LINHAS - 1, Math.max(0, p.l + dl)), c: Math.min(MAX_COLUNAS - 1, Math.max(0, p.c + dc)) };
 }
+
+/** Bloco de dados ao redor de uma célula (como Ctrl+* no Excel): cresce enquanto houver conteúdo encostado. */
+export function regiaoAtual(aba: Aba, p: Posicao): Intervalo {
+  let r: Intervalo = { l1: p.l, c1: p.c, l2: p.l, c2: p.c };
+  const cheia = (l: number, c: number): boolean => !vazia(aba, l, c);
+  for (let volta = 0; volta < 10_000; volta++) {
+    const n = { ...r };
+    const ativa = (l: number, c: number): boolean => l >= 0 && c >= 0 && cheia(l, c);
+    for (let c = r.c1 - 1; c <= r.c2 + 1; c++) {
+      if (ativa(r.l1 - 1, c)) n.l1 = r.l1 - 1;
+      if (ativa(r.l2 + 1, c)) n.l2 = r.l2 + 1;
+    }
+    for (let l = r.l1 - 1; l <= r.l2 + 1; l++) {
+      if (ativa(l, r.c1 - 1)) n.c1 = r.c1 - 1;
+      if (ativa(l, r.c2 + 1)) n.c2 = r.c2 + 1;
+    }
+    if (n.l1 === r.l1 && n.l2 === r.l2 && n.c1 === r.c1 && n.c2 === r.c2) break;
+    r = n;
+  }
+  return r;
+}
+
+/** Se a primeira linha parece título (texto sobre uma coluna de números), devolve o intervalo sem ela. */
+export function semCabecalho(aba: Aba, i: Intervalo, col: number): Intervalo {
+  if (i.l2 <= i.l1) return i;
+  const a = aba.celulas.get(`${i.l1},${col}`)?.valor;
+  const b = aba.celulas.get(`${i.l1 + 1},${col}`)?.valor;
+  return typeof a === "string" && typeof b === "number" ? { ...i, l1: i.l1 + 1 } : i;
+}

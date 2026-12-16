@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { expandirMesclagens, intervaloEntre, irParaBorda, moverSeta } from "../src/selecao";
+import { expandirMesclagens, intervaloEntre, irParaBorda, moverSeta, regiaoAtual, semCabecalho } from "../src/selecao";
 import { paraTSV, deTSV } from "../src/colar";
 import { lerXlsx } from "../src/xlsx";
 import { xlsxDeTeste } from "./helpers";
@@ -53,5 +53,22 @@ describe("copiar e colar (texto com tabulação)", () => {
     expect(deTSV("1\t2\r\n3\t4\r\n")).toEqual([["1", "2"], ["3", "4"]]);
     expect(deTSV("")).toEqual([]);
     expect(deTSV("só")).toEqual([["só"]]);
+  });
+});
+
+describe("região de dados", () => {
+  it("cresce enquanto houver dados encostados e para no vazio", () => {
+    const a = aba();
+    expect(regiaoAtual(a, { l: 100, c: 100 })).toEqual({ l1: 100, c1: 100, l2: 100, c2: 100 });
+    const r = regiaoAtual(a, { l: 0, c: 0 });
+    expect(r.l1).toBe(0);
+    expect(r.c1).toBe(0);
+  });
+  it("tira o título quando é texto sobre números", () => {
+    const a = aba();
+    a.celulas.set("30,0", { valor: "Valor", texto: "Valor", estilo: 0 });
+    a.celulas.set("31,0", { valor: 5, texto: "5", estilo: 0 });
+    expect(semCabecalho(a, { l1: 30, c1: 0, l2: 31, c2: 0 }, 0).l1).toBe(31);
+    expect(semCabecalho(a, { l1: 0, c1: 0, l2: 2, c2: 0 }, 0).l1).toBe(0);
   });
 });

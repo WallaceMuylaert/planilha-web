@@ -1,8 +1,8 @@
 import { chave, type Aba, type Celula, type Estilo, type Intervalo, type Planilha } from "./model";
-import { Historico, alternarEstilo, celulasDoIntervalo, comandoCelulas, desmesclar, estiloDerivado, excluirColunas, excluirLinhas, inserirColunas, inserirLinhas, mesclar, mudancaEstilo, mudancaLimpar, mudancaTexto, mudancasBordas, type AjusteEstilo, type Comando, type Mudanca } from "./edicao";
+import { Historico, alternarEstilo, celulasDoIntervalo, comandoCelulas, desmesclar, estiloDerivado, excluirColunas, excluirLinhas, inserirColunas, inserirLinhas, mesclar, mudancaEstilo, mudancaLimpar, mudancaTexto, mudancasBordas, mudancasOrdenar, mudancasPreencher, ocultarReexibir, type AjusteEstilo, type Comando, type Mudanca } from "./edicao";
 import { escreverXlsx } from "./escrever";
 import { deTSV, paraTSV } from "./colar";
-import { MAX_COLUNAS, MAX_LINHAS, expandirMesclagens, intervaloEntre, moverSeta, type Posicao, type Tecla } from "./selecao";
+import { expandirMesclagens, intervaloEntre, moverSeta, regiaoAtual, semCabecalho, type Posicao, type Tecla } from "./selecao";
 import { PT_BR, formatarValor, formatoEhData } from "./numfmt";
 import { criarCarregando, type Carregando, type OpcoesCarregando } from "./carregando";
 import { copiarTexto } from "./clipboard";
@@ -602,6 +602,23 @@ export class VisualizadorPlanilha {
     this.#aplicar("Limpar", celulasDoIntervalo(r).filter(([l, c]) => aba.celulas.get(chave(l, c))?.valor != null || aba.celulas.get(chave(l, c))?.formula !== undefined).map(([l, c]) => mudancaLimpar(aba, l, c)));
   }
 
+  #ordenar(crescente: boolean): void {
+    const aba = this.#aba;
+    const r = this.#intervaloUtil();
+    const ativa = this.#sel;
+    if (!this.#opcoes.editavel || !aba || !r || !ativa) return;
+    const unica = r.l1 === r.l2 && r.c1 === r.c2;
+    const area = unica ? semCabecalho(aba, regiaoAtual(aba, ativa), ativa.c) : r;
+    this.#aplicar("Classificar", mudancasOrdenar(aba, area, ativa.c, crescente));
+  }
+
+  #preencher(sentido: "baixo" | "direita"): void {
+    const aba = this.#aba;
+    const r = this.#intervaloUtil();
+    if (!this.#opcoes.editavel || !aba || !r) return;
+    this.#aplicar("Preencher", mudancasPreencher(aba, r, sentido));
+  }
+
   #mesclarOuDesfazer(): void {
     const aba = this.#aba;
     const r = this.#intervalo;
@@ -668,6 +685,14 @@ export class VisualizadorPlanilha {
       },
       estrutura: (a) => this.#estrutura(a),
       limpar: () => this.#limparSelecao(),
+      ordenar: (cresc) => this.#ordenar(cresc),
+      preencher: (sentido) => this.#preencher(sentido),
+      ocultar: (eixo, ocultar) => {
+        const aba = this.#aba;
+        const r = this.#intervalo;
+        if (!aba || !r) return;
+        this.#executar(ocultarReexibir(aba, eixo, eixo === "linhas" ? r.l1 : r.c1, eixo === "linhas" ? Math.min(r.l2, aba.linhas + 100) : Math.min(r.c2, aba.colunas + 100), ocultar));
+      },
       devolverFoco: () => this.#rolagem.focus({ preventScroll: true }),
     };
   }
@@ -745,6 +770,11 @@ export class VisualizadorPlanilha {
         this.#foco = { l: Math.max(0, aba.linhas - 1), c: Math.max(0, aba.colunas - 1) };
         this.#aoMudarSelecao();
         e.preventDefault();
+        return;
+      }
+      if (ed && (t === "d" || t === "r")) {
+        e.preventDefault();
+        this.#preencher(t === "d" ? "baixo" : "direita");
         return;
       }
       if (ed && t === "s") {
