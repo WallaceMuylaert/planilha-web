@@ -127,3 +127,19 @@ export function comandoExcluirAba(p: Planilha, aba: Aba): Comando {
     },
   };
 }
+
+/** Muda a aba de lugar: `para` é a posição final (0 = primeira). As fórmulas usam o nome, então não mudam. */
+export function comandoMoverAba(p: Planilha, aba: Aba, para: number): Comando | null {
+  const de = p.abas.indexOf(aba);
+  const alvo = Math.max(0, Math.min(para, p.abas.length - 1));
+  if (de < 0 || de === alvo) return null;
+  const mover = (a: number, b: number): void => {
+    const [x] = p.abas.splice(a, 1);
+    p.abas.splice(b, 0, x!);
+  };
+  return {
+    rotulo: "Mover aba",
+    fazer: () => mover(de, alvo),
+    desfazer: () => mover(alvo, de),
+  };
+}

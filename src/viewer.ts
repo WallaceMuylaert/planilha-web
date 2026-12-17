@@ -5,7 +5,7 @@ import { formulaDeTela, formulaParaTela, recalcular } from "./formulas";
 import { deTSV, paraTSV } from "./colar";
 import { pareceCabecalho, expandirMesclagens, intervaloEntre, moverSeta, regiaoAtual, semCabecalho, type Posicao, type Tecla } from "./selecao";
 import { carregarFonte, fontesDoComputador, permissaoDeFontesConcedida, pilhaDeFonte, podeLerFontesDoComputador } from "./fontes";
-import { abasVisiveis, comandoOcultarAba, abaVazia, comandoExcluirAba, comandoNovaAba, comandoRenomearAba, erroDoNome, nomeLivre } from "./abas";
+import { abasVisiveis, comandoOcultarAba, abaVazia, comandoExcluirAba, comandoMoverAba, comandoNovaAba, comandoRenomearAba, erroDoNome, nomeLivre } from "./abas";
 import { areaDaAlca, mudancasAutoPreencher, type Sentido } from "./autopreencher";
 import { aplicarFiltro, mostrarTudo, valoresDaColuna } from "./filtro";
 import { localizar, mudancasSubstituir, type OpcoesBusca, type Posicionada } from "./localizar";
@@ -416,6 +416,26 @@ export class VisualizadorPlanilha {
       if (editar) {
         b.title = "Duplo clique para renomear; botão direito para mais opções";
         b.addEventListener("dblclick", () => void this.renomearAba(i));
+        // arrastar a aba para outro lugar da barra
+        b.draggable = true;
+        b.addEventListener("dragstart", (e) => {
+          e.dataTransfer?.setData("text/plain", `u2-aba:${i}`);
+          if (e.dataTransfer) e.dataTransfer.effectAllowed = "move";
+        });
+        b.addEventListener("dragover", (e) => {
+          if (e.dataTransfer?.types.includes("text/plain")) {
+            e.preventDefault();
+            b.style.outline = `2px solid ${v("selecao")}`;
+          }
+        });
+        b.addEventListener("dragleave", () => (b.style.outline = ""));
+        b.addEventListener("drop", (e) => {
+          b.style.outline = "";
+          const m = /^u2-aba:(\d+)$/.exec(e.dataTransfer?.getData("text/plain") ?? "");
+          if (!m) return;
+          e.preventDefault();
+          this.moverAba(Number(m[1]), i);
+        });
         b.addEventListener("contextmenu", (e) => {
           e.preventDefault();
           const p = this.#planilha;
@@ -423,6 +443,8 @@ export class VisualizadorPlanilha {
           const ocultas = p ? p.abas.filter((x) => x.oculta === "hidden") : [];
           this.#abrirMenu(e.clientX, e.clientY, [
             ["Renomear", () => void this.renomearAba(i)],
+            ["Mover para a esquerda", () => this.moverAba(i, i - 1), i > 0],
+            ["Mover para a direita", () => this.moverAba(i, i + 1), !!p && i < p.abas.length - 1],
             ["Ocultar", () => this.ocultarAba(i, true), visiveis > 1],
             [ocultas.length ? `Reexibir… (${ocultas.length})` : "Reexibir…", () => this.#menuReexibir(e.clientX, e.clientY), ocultas.length > 0],
             ["Excluir", () => this.excluirAba(i), visiveis > 1],
@@ -499,6 +521,18 @@ export class VisualizadorPlanilha {
     if (!p) return;
     const itens = p.abas.map((a, i) => [a, i] as const).filter(([a]) => a.oculta === "hidden").map(([a, i]) => [a.nome, () => this.ocultarAba(i, false)] as [string, () => void]);
     this.#abrirMenu(x, y, itens);
+  }
+
+  /** Muda a aba `de` para a posição `para` (0-based, contando as ocultas). Desfazível. */
+  moverAba(de: number, para: number): void {
+    const p = this.#planilha;
+    const aba = p?.abas[de];
+    if (!p || !aba || !this.#opcoes.editavel) return;
+    const c = comandoMoverAba(p, aba, para);
+    if (!c) return;
+    this.#cancelarEdicao();
+    this.#executar(c);
+    this.#rolagem.focus({ preventScroll: true });
   }
 
   excluirAba(i: number): void {

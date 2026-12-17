@@ -44,7 +44,8 @@ Legenda do U2: ✅ feito · 🟡 parcial · ❌ falta. Caixinha: `[x]` quando o 
 | Redimensionar e ajustar ao conteúdo | ? | ✅ | | [x] |
 | Congelar painéis | ? | ✅ | | [x] |
 | Abas: criar, renomear, ocultar, excluir | ? | ✅ | | [x] |
-| Mover e copiar abas (arrastar) | ? | ❌ | conferido no código: não há arrastar para reordenar | [ ] |
+| Mover abas (arrastar) | ? | ✅ | também pelo menu da aba; desfazível | [x] |
+| Copiar (duplicar) aba | ? | ❌ | | [ ] |
 | Colar especial (só valores, fórmulas, formatos) | ? | ✅ | por menu; copiar dentro da planilha leva fórmula deslocada e formato | [x] |
 | Pincel de formatação | ? | ✅ | | [x] |
 | Autoajuste inteligente ao colar | ? | ❌ | | [ ] |

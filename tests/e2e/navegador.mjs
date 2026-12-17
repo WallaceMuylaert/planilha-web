@@ -1033,6 +1033,26 @@ console.log("Copiar e colar com fórmula e formato; menu de botão direito");
   await p.close();
 }
 
+console.log("Mover aba (arrastar e menu)");
+{
+  const p = await abrir();
+  const ordem = () => p.evaluate(() => window.__v.planilha.abas.map((a) => a.nome).join("|"));
+  const antes = await ordem();
+  const [a, b, ...resto] = antes.split("|");
+  const trocada = [b, a, ...resto].join("|");
+  await p.locator("button[data-aba='0']").dragTo(p.locator("button[data-aba='1']"));
+  ok((await ordem()) === trocada, `arrastar a primeira aba para depois da segunda (${await ordem()})`);
+  await p.evaluate(() => window.__v.desfazer());
+  ok((await ordem()) === antes, "desfazer volta a ordem");
+  await p.locator("button[data-aba='0']").click({ button: "right" });
+  const itens = await p.getByRole("menuitem").allTextContents();
+  ok(itens.includes("Mover para a direita") && itens.includes("Mover para a esquerda"), "menu da aba tem mover para a esquerda e direita");
+  await p.getByRole("menuitem", { name: "Mover para a direita" }).click();
+  ok((await ordem()) === trocada, "menu: mover para a direita");
+  ok(p.erros.length === 0, `sem erros no console ${p.erros.join(" | ")}`);
+  await p.close();
+}
+
 console.log("Abrir arquivo grande (em segundo plano)");
 {
   const p = await abrir();
