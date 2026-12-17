@@ -123,11 +123,21 @@ export class VisualizadorPlanilha {
   readonly #observador: ResizeObserver;
   #planilha: Planilha | null = null;
   #abaAtual = 0;
+  /** Região "viva" com a descrição da célula ativa, para leitor de tela. */
+  #anuncio!: HTMLElement;
+  #ultimoAnuncio = "";
   #geo: Geometria = { x: [0], y: [0] };
   #sel: { l: number; c: number } | null = null;
   /** Ponta móvel da seleção (a outra é #sel, a célula ativa). */
   #foco: { l: number; c: number } | null = null;
   #selecionando = false;
+  // --- toque (celular e tablet): toque seleciona, arrastar rola, dois toques editam, segurar e arrastar seleciona um intervalo, pinça muda o zoom
+  #toques = new Map<number, { x: number; y: number }>();
+  #toque: { id: number; x: number; y: number; rolou: boolean; evento: PointerEvent; timer: ReturnType<typeof setTimeout> | null } | null = null;
+  #selecionandoPorToque = false;
+  #ultimoToque: { t: number; l: number; c: number } | null = null;
+  #duploToqueEm = 0;
+  #pinca: { dist: number; zoom: number } | null = null;
   readonly #historico = new Historico();
   readonly #editor: HTMLInputElement;
   #editando: { l: number; c: number; inicial: string } | null = null;
@@ -233,12 +243,22 @@ export class VisualizadorPlanilha {
     this.#area = area;
     this.#rolagem.tabIndex = 0;
     this.#rolagem.style.outline = "none";
+    // a grade é desenhada em canvas, que o leitor de tela não enxerga: a região abaixo diz a célula ativa
+    this.#canvas.setAttribute("aria-hidden", "true");
+    this.#rolagem.setAttribute("role", "application");
+    this.#rolagem.setAttribute("aria-roledescription", "planilha");
+    this.#rolagem.setAttribute("aria-label", "Planilha. Use as setas para andar pelas células.");
+    this.#anuncio = document.createElement("div");
+    this.#anuncio.setAttribute("role", "status");
+    this.#anuncio.setAttribute("aria-live", "polite");
+    this.#anuncio.setAttribute("aria-atomic", "true");
+    Object.assign(this.#anuncio.style, { position: "absolute", width: "1px", height: "1px", overflow: "hidden", clip: "rect(0 0 0 0)", whiteSpace: "nowrap" });
     this.#editor = document.createElement("input");
     this.#editor.dataset.editor = "1";
     Object.assign(this.#editor.style, { position: "absolute", display: "none", boxSizing: "border-box", border: `2px solid ${v("selecao")}`, padding: "0 3px", margin: "0", outline: "none", background: v("fundo"), color: v("barraTexto"), zIndex: "5" });
     this.#editor.addEventListener("keydown", (e) => this.#teclarEditor(e));
     this.#editor.addEventListener("blur", () => this.#confirmarEdicao());
-    area.append(this.#canvas, this.#rolagem, this.#editor);
+    area.append(this.#canvas, this.#rolagem, this.#editor, this.#anuncio);
 
     this.#barraAbas = document.createElement("div");
     Object.assign(this.#barraAbas.style, { display: opcoes.abas === false ? "none" : "flex", gap: "2px", padding: "0 6px", borderTop: `1px solid ${v("borda")}`, background: v("abasBg"), overflowX: "auto" });
@@ -267,7 +287,17 @@ export class VisualizadorPlanilha {
     this.#rolagem.addEventListener("pointerdown", (e) => this.#apertar(e));
     this.#rolagem.addEventListener("pointermove", (e) => this.#mover(e));
     this.#rolagem.addEventListener("pointerup", (e) => this.#soltar(e));
-    this.#rolagem.addEventListener("dblclick", (e) => this.#duploClique(e));
+    this.#rolagem.addEventListener("dblclick", (e) => {
+      if (Date.now() - this.#duploToqueEm < 800) return; // o duplo toque já editou a célula
+      this.#duploClique(e);
+    });
+    // deixa o navegador rolar com um dedo, mas a pinça é nossa (zoom da planilha, não da página)
+    this.#rolagem.style.touchAction = "pan-x pan-y";
+    this.#rolagem.addEventListener("pointercancel", (e) => this.#cancelarToque(e));
+    // segurando e arrastando para selecionar, o dedo não pode rolar a página
+    this.#rolagem.addEventListener("touchmove", (e) => {
+      if (this.#selecionandoPorToque) e.preventDefault();
+    }, { passive: false });
     this.#rolagem.addEventListener("keydown", (e) => this.#teclar(e));
     this.#rolagem.addEventListener("copy", (e) => this.#aoCopiar(e, false));
     this.#rolagem.addEventListener("cut", (e) => this.#aoCopiar(e, true));
@@ -1649,6 +1679,7 @@ export class VisualizadorPlanilha {
   }
 
   #mover(e: PointerEvent): void {
+    if (e.pointerType === "touch" && this.#moverToque(e)) return;
     const aba = this.#aba;
     if (this.#arrasteGrafico && aba) {
       this.#moverGrafico(e, aba);
@@ -1694,6 +1725,7 @@ export class VisualizadorPlanilha {
   }
 
   #soltar(e: PointerEvent): void {
+    if (e.pointerType === "touch" && this.#soltarToque(e)) return;
     if (this.#alca) {
       if (this.#rolagem.hasPointerCapture(e.pointerId)) this.#rolagem.releasePointerCapture(e.pointerId);
       this.#soltarAlca();
@@ -1719,6 +1751,7 @@ export class VisualizadorPlanilha {
   }
 
   #apertar(e: PointerEvent): void {
+    if (e.pointerType === "touch" && this.#apertarToque(e)) return;
     const aba = this.#aba;
     const d = this.#divisaSob(e);
     if (d && aba && e.button === 0) {
@@ -1763,6 +1796,99 @@ export class VisualizadorPlanilha {
       this.#agendar();
     }
     this.#clicar(e);
+  }
+
+  /** Dedo na tela. Devolve true se tratou sozinho (toque simples, segurar, pinça); false deixa o fluxo do mouse cuidar (divisas, alças, gráficos). */
+  #apertarToque(e: PointerEvent): boolean {
+    const aba = this.#aba;
+    this.#toques.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (this.#toques.size === 2) {
+      // dois dedos: pinça
+      if (this.#toque?.timer) clearTimeout(this.#toque.timer);
+      this.#toque = null;
+      const [a, b] = [...this.#toques.values()] as [{ x: number; y: number }, { x: number; y: number }];
+      this.#pinca = { dist: Math.max(1, Math.hypot(a.x - b.x, a.y - b.y)), zoom: this.#zoom };
+      return true;
+    }
+    if (this.#toques.size > 2) return true;
+    if (!aba || this.#divisaSob(e) || this.#sobSetaLista(e) || this.#botaoSob(e, aba) !== null || this.#sobAlca(e) || this.#sobGrafico(e, aba) || this.#graficoSel) return false;
+    const toque = { id: e.pointerId, x: e.clientX, y: e.clientY, rolou: false, evento: e, timer: null as ReturnType<typeof setTimeout> | null };
+    // segurar sem mexer: a partir daqui arrastar seleciona um intervalo, em vez de rolar
+    toque.timer = setTimeout(() => {
+      toque.timer = null;
+      if (this.#toque !== toque || toque.rolou) return;
+      this.#clicar(toque.evento);
+      this.#selecionandoPorToque = true;
+      this.#selecionando = true;
+      try {
+        this.#rolagem.setPointerCapture(toque.id);
+      } catch {
+        // dedo já saiu: o toque termina como uma seleção simples
+      }
+      if (typeof navigator.vibrate === "function") navigator.vibrate(15);
+    }, 450);
+    this.#toque = toque;
+    return true;
+  }
+
+  /** Dedo andou: rola (o navegador cuida), seleciona (se estava segurando) ou muda o zoom (dois dedos). */
+  #moverToque(e: PointerEvent): boolean {
+    if (this.#toques.has(e.pointerId)) this.#toques.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (this.#pinca && this.#toques.size === 2) {
+      const [a, b] = [...this.#toques.values()] as [{ x: number; y: number }, { x: number; y: number }];
+      this.definirZoom(this.#pinca.zoom * (Math.hypot(a.x - b.x, a.y - b.y) / this.#pinca.dist));
+      return true;
+    }
+    const t = this.#toque;
+    if (t && t.id === e.pointerId && !this.#selecionandoPorToque && Math.hypot(e.clientX - t.x, e.clientY - t.y) > 8) {
+      t.rolou = true;
+      if (t.timer) clearTimeout(t.timer);
+      t.timer = null;
+    }
+    return false;
+  }
+
+  /** Dedo levantado. Devolve true se era um toque tratado aqui. */
+  #soltarToque(e: PointerEvent): boolean {
+    this.#toques.delete(e.pointerId);
+    if (this.#pinca) {
+      if (this.#toques.size < 2) this.#pinca = null;
+      return true;
+    }
+    const t = this.#toque;
+    if (!t || t.id !== e.pointerId) return false;
+    if (t.timer) clearTimeout(t.timer);
+    this.#toque = null;
+    if (this.#selecionandoPorToque) {
+      this.#selecionandoPorToque = false;
+      return false; // o fim da seleção é o mesmo do mouse
+    }
+    if (t.rolou) return true;
+    // toque simples: seleciona; o segundo toque na mesma célula edita
+    this.#clicar(t.evento);
+    this.#selecionando = false;
+    const a = this.#sel;
+    const agora = Date.now();
+    if (a && this.#ultimoToque && agora - this.#ultimoToque.t < 350 && this.#ultimoToque.l === a.l && this.#ultimoToque.c === a.c) {
+      this.#ultimoToque = null;
+      this.#duploToqueEm = agora;
+      if (this.#opcoes.editavel && this.#alvo(t.evento)?.zona === "celula") this.#iniciarEdicao();
+    } else this.#ultimoToque = a ? { t: agora, l: a.l, c: a.c } : null;
+    return true;
+  }
+
+  #cancelarToque(e: PointerEvent): void {
+    if (e.pointerType !== "touch") return;
+    this.#toques.delete(e.pointerId);
+    if (this.#toques.size < 2) this.#pinca = null;
+    if (this.#toque?.id === e.pointerId) {
+      if (this.#toque.timer) clearTimeout(this.#toque.timer);
+      this.#toque = null;
+    }
+    if (this.#selecionandoPorToque) {
+      this.#selecionandoPorToque = false;
+      this.#selecionando = false;
+    }
   }
 
   #ajustarColuna(aba: Aba, planilha: Planilha, ctx: CanvasRenderingContext2D, coluna: number): void {
@@ -2718,7 +2844,13 @@ export class VisualizadorPlanilha {
       this.#foco = foco;
     }
     this.#selecionando = e.button === 0;
-    if (this.#selecionando) this.#rolagem.setPointerCapture(e.pointerId);
+    if (this.#selecionando) {
+      try {
+        this.#rolagem.setPointerCapture(e.pointerId);
+      } catch {
+        // dedo já levantado (toque simples): nada a capturar
+      }
+    }
     this.#aoMudarSelecao();
   }
 
@@ -2766,8 +2898,31 @@ export class VisualizadorPlanilha {
     }
   }
 
+  /** "B3, 1.234,50. Fórmula =SOMA(A1:A2). Nota de Ana: ..." — o que o leitor de tela fala ao mudar de célula. */
+  #descreverCelula(): string {
+    const aba = this.#aba;
+    const a = this.#sel;
+    if (!aba || !a) return "";
+    const cel = aba.celulas.get(chave(a.l, a.c));
+    const end = `${indiceParaColuna(a.c)}${a.l + 1}`;
+    const partes = [end, cel && (cel.texto || cel.formula !== undefined) ? cel.texto || "vazia" : "vazia"];
+    if (cel?.formula !== undefined) partes.push(`fórmula =${formulaParaTela(cel.formula, this.#regiao)}`);
+    const nota = aba.comentarios?.get(chave(a.l, a.c));
+    if (nota) partes.push(`nota${nota.autor ? ` de ${nota.autor}` : ""}: ${nota.texto}`);
+    if (aba.links?.get(chave(a.l, a.c))) partes.push("link");
+    if (aba.validacoes && validacaoDaCelula(aba, a.l, a.c)?.tipo === "list") partes.push("lista suspensa, Alt mais seta para baixo");
+    const r = this.#intervalo;
+    if (r && (r.l1 !== r.l2 || r.c1 !== r.c2)) partes.push(`seleção ${indiceParaColuna(r.c1)}${r.l1 + 1} a ${indiceParaColuna(r.c2)}${r.l2 + 1}`);
+    return partes.join(". ");
+  }
+
   #atualizarBarra(): void {
     this.#atualizarFaixa();
+    const texto = this.#descreverCelula();
+    if (texto !== this.#ultimoAnuncio) {
+      this.#ultimoAnuncio = texto;
+      this.#anuncio.textContent = texto;
+    }
     const aba = this.#aba;
     if (!this.#sel || !aba) {
       this.#endereco.value = "";

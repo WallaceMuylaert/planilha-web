@@ -854,6 +854,82 @@ console.log("Imprimir / PDF");
   await p.close();
 }
 
+console.log("Toque (celular e tablet)");
+{
+  const ctx = await b.newContext({ viewport: { width: 900, height: 820 }, hasTouch: true });
+  const p = await ctx.newPage();
+  const erros = [];
+  p.on("pageerror", (e) => erros.push(e.message));
+  await p.goto(`${URL_BASE}?teste=1`);
+  await p.waitForFunction(() => window.__v?.planilha, null, { timeout: 15000 });
+  await p.waitForTimeout(300);
+  const cdp = await ctx.newCDPSession(p);
+  const toque = (tipo, pontos) => cdp.send("Input.dispatchTouchEvent", { type: tipo, touchPoints: pontos.map(([x, y], id) => ({ x, y, id })) });
+  const pos = async (l, c) => { const { x, y } = await centro(p, l, c); return [x, y]; };
+  const [x1, y1] = await pos(8, 2);
+  // toque simples seleciona
+  await toque("touchStart", [[x1, y1]]); await toque("touchEnd", []);
+  await p.waitForTimeout(80);
+  ok((await endereco(p)) === "C9", `toque seleciona a célula (${await endereco(p)})`);
+  // dois toques editam
+  await toque("touchStart", [[x1, y1]]); await toque("touchEnd", []);
+  await p.waitForTimeout(60);
+  await toque("touchStart", [[x1, y1]]); await toque("touchEnd", []);
+  await p.waitForTimeout(150);
+  const editando = await p.evaluate(() => getComputedStyle(document.querySelector("input[data-editor]")).display === "block");
+  ok(editando, "dois toques seguidos abrem a edição (no modo de edição)");
+  await p.keyboard.press("Escape");
+  // arrastar rola e não seleciona
+  await p.evaluate(() => { window.__v.planilha.abas[0].linhas = Math.max(window.__v.planilha.abas[0].linhas, 200); });
+  const antesSel = await endereco(p);
+  await toque("touchStart", [[400, 600]]);
+  for (let i = 1; i <= 8; i++) await toque("touchMove", [[400, 600 - i * 40]]);
+  await toque("touchEnd", []);
+  await p.waitForTimeout(150);
+  ok((await endereco(p)) === antesSel, "arrastar o dedo não muda a seleção");
+  // segurar e arrastar seleciona um intervalo
+  await p.evaluate(() => { document.querySelector("[role=application]").scrollTo(0, 0); });
+  await p.waitForTimeout(100);
+  const [xa, ya] = await pos(2, 1);
+  const [xb, yb] = await pos(4, 3);
+  await toque("touchStart", [[xa, ya]]);
+  await p.waitForTimeout(650);
+  await toque("touchMove", [[(xa + xb) / 2, (ya + yb) / 2]]);
+  await toque("touchMove", [[xb, yb]]);
+  await toque("touchEnd", []);
+  await p.waitForTimeout(100);
+  const sel = await p.evaluate(() => window.__v.selecao?.intervalo);
+  ok(sel && sel.l1 === 2 && sel.c1 === 1 && sel.l2 === 4 && sel.c2 === 3, `segurar e arrastar seleciona o intervalo (${JSON.stringify(sel)})`);
+  // pinça muda o zoom
+  const z0 = await p.evaluate(() => window.__v.zoom);
+  await toque("touchStart", [[300, 400], [400, 400]]);
+  for (let i = 1; i <= 6; i++) await toque("touchMove", [[300 - i * 15, 400], [400 + i * 15, 400]]);
+  await toque("touchEnd", []);
+  await p.waitForTimeout(100);
+  const z1 = await p.evaluate(() => window.__v.zoom);
+  ok(z1 > z0 * 1.3, `abrir os dedos aumenta o zoom (${z0} -> ${z1})`);
+  ok(erros.length === 0, `sem erros no console ${erros.join(" | ")}`);
+  await ctx.close();
+}
+
+console.log("Leitor de tela");
+{
+  const p = await abrir();
+  await p.evaluate(() => { window.__v.definirCelula(21, 9, "42"); window.__v.definirCelula(21, 10, "=J22*2"); });
+  await clicar(p, 21, 10);
+  const fala = async () => p.evaluate(() => document.querySelector("[role=application]").parentElement.querySelector("[role=status]").textContent);
+  const f1 = await fala();
+  ok(/^K22\. 84\. fórmula =J22\*2/.test(f1 ?? ""), `anuncia a célula, o valor e a fórmula (${f1})`);
+  await p.keyboard.press("ArrowLeft");
+  ok(/^J22\. 42/.test((await fala()) ?? ""), "anuncia a célula nova ao andar com as setas");
+  await p.keyboard.press("Shift+ArrowDown");
+  ok(/seleção J22 a J23/.test((await fala()) ?? ""), "anuncia o intervalo selecionado");
+  ok((await p.locator('[role="application"]').getAttribute("aria-roledescription")) === "planilha", "a grade se apresenta como planilha");
+  ok((await p.locator("canvas").first().getAttribute("aria-hidden")) === "true", "o canvas fica fora da árvore de acessibilidade");
+  ok(p.erros.length === 0, `sem erros no console ${p.erros.join(" | ")}`);
+  await p.close();
+}
+
 console.log("Abrir arquivo grande (em segundo plano)");
 {
   const p = await abrir();
