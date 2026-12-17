@@ -12,6 +12,7 @@ Segue [Versionamento Semântico](https://semver.org/lang/pt-BR/). Enquanto a ver
 - **Notas e links:** notas com balão e triângulo, links externos e internos (com bloqueio de `javascript:`, `file:` e `data:`); acompanham a linha ao classificar.
 - **Abas ocultas** (ocultar e reexibir); continuam no arquivo.
 - **Recuo e orientação do texto:** aumentar e diminuir recuo; texto inclinado (±45°), girado (±90°) e empilhado; a linha cresce para o texto inclinado caber. Lido e gravado no `.xlsx` e lido no `.xlsb`; na impressão saem o recuo, o texto de lado e o empilhado.
+- **Colar com fórmulas e formatos** dentro da planilha, **colar especial** (valores, fórmulas, formatos) e **menu de botão direito** nas células.
 - **Classificação personalizada** com até 3 critérios.
 - **Fórmulas:** de ~90 para 155 funções (data, estatística, financeiras, texto, informação); constantes de matriz (`{1,2;3,4}`); referências de tabela (`Tabela1[Coluna]`, `[@Coluna]`); prefixo `_xlfn.` do Excel; fórmulas compartilhadas.
 - **Impressão e PDF** (Ctrl+P): estilos, mesclagens, tabelas, condicional, gráficos e imagens; orientação, ajustar à largura, área de impressão e linhas repetidas, lidas e gravadas no `.xlsx`.

@@ -66,7 +66,8 @@ Ao tirar da tela, chame `v.destruir()`. Para só ler os dados, sem tela: `lerArq
 - **Selecionar:** clique, arraste, Shift + clique/setas, clique na letra/número para a coluna/linha inteira, Ctrl+A. Ctrl+setas pula para a borda dos dados; Home, Ctrl+Home, Ctrl+End, PageUp/PageDown.
 - **Digitar:** comece a digitar numa célula (ou F2 / duplo clique). Enter desce, Tab vai à direita, Esc cancela. Números, datas (`01/02/2024`), porcentagens (`25%`) e verdadeiro/falso são entendidos como no Excel, conforme a `regiao`.
 - **Desfazer/refazer:** Ctrl+Z / Ctrl+Y. Colar ou formatar muitas células é um passo só.
-- **Copiar, recortar e colar:** Ctrl+C / X / V, com texto separado por tabulações (cola no Excel e vem do Excel).
+- **Copiar, recortar e colar:** Ctrl+C / X / V. Dentro da planilha a cola leva **fórmulas (com as referências deslocadas) e formatos**; para fora, vai como texto separado por tabulações (cola no Excel e vem do Excel). **Colar especial** (só valores, só fórmulas, só formatos) e `colarEspecial(modo)` na API.
+- **Menu de botão direito** na célula: recortar, copiar, colar, colar especial, inserir e excluir linha ou coluna, limpar, nota e link.
 - **Formatar:** negrito, itálico, sublinhado, tachado, fonte, tamanho, cores, alinhamento, **recuo e orientação do texto** (inclinado, vertical, empilhado), quebra de texto, mesclar, bordas, formato do número (moeda, %, data…) e pincel.
 - **Estrutura:** inserir, excluir, ocultar e reexibir linhas e colunas; redimensionar arrastando a divisa (duplo clique ajusta ao conteúdo); congelar painéis.
 - **Abas:** `+` cria; duplo clique renomeia; botão direito renomeia, oculta, reexibe e exclui. As fórmulas acompanham o nome novo.
@@ -183,11 +184,11 @@ Funções soltas (rodam sem tela): `lerArquivo`, `lerXlsx`, `escreverXlsx`, `ler
 ```bash
 npm install
 npm run dev        # playground local
-npm test           # 244 testes de lógica
+npm test           # 252 testes de lógica
 npm run typecheck
 npm run build      # gera ./dist (o que vai para o npm)
 npm run build:demo # gera ./site (o que vai para o GitHub Pages)
-npm run e2e        # 213 verificações no navegador de verdade
+npm run e2e        # 219 verificações no navegador de verdade
 ```
 
 O `e2e` precisa do `npm run dev` ligado e de `PLAYWRIGHT_CHROMIUM=/caminho/do/chrome`. O playground é publicado pelo GitHub Actions a cada push na `main` (`.github/workflows/pages.yml`; em **Settings → Pages → Source: GitHub Actions**).

@@ -1000,6 +1000,39 @@ console.log("Imagem e link do .xlsb");
   await p.close();
 }
 
+console.log("Copiar e colar com fórmula e formato; menu de botão direito");
+{
+  const p = await abrir();
+  await p.evaluate(() => { window.__v.definirCelula(20, 0, "5"); window.__v.definirCelula(20, 1, "=A21*2"); });
+  await clicar(p, 20, 1);
+  await p.keyboard.press("Control+B");
+  const evento = (tipo) => p.evaluate((tipo) => {
+    const alvo = document.querySelector('[role="application"]');
+    window.__dt ??= new DataTransfer();
+    alvo.dispatchEvent(new ClipboardEvent(tipo, { clipboardData: window.__dt, bubbles: true, cancelable: true }));
+  }, tipo);
+  await evento("copy");
+  await clicar(p, 22, 1);
+  await evento("paste");
+  const c = await celula(p, 22, 1);
+  ok(c?.formula === "A23*2", `colar leva a fórmula deslocada (${c?.formula})`);
+  ok(c?.estilo?.negrito === true, "colar leva o formato (negrito)");
+  // só valores, pelo menu de botão direito
+  await p.evaluate(() => window.__v.definirCelula(24, 1, "9"));
+  await clicar(p, 24, 1);
+  const { x, y } = await centro(p, 24, 1);
+  await p.mouse.click(x, y, { button: "right" });
+  const itens = await p.getByRole("menuitem").allTextContents();
+  ok(["Copiar", "Colar só valores", "Inserir linha", "Limpar conteúdo"].every((t) => itens.includes(t)), `menu de botão direito na célula (${itens.length} itens)`);
+  await p.getByRole("menuitem", { name: "Limpar conteúdo" }).click();
+  const limpa = await celula(p, 24, 1);
+  ok(!limpa || limpa.valor === null || limpa.valor === "", `limpar conteúdo pelo menu (${JSON.stringify(limpa?.valor)})`);
+  await p.keyboard.press("Control+Z");
+  ok((await celula(p, 24, 1))?.valor === 9, "desfazer volta o conteúdo");
+  ok(p.erros.length === 0, `sem erros no console ${p.erros.join(" | ")}`);
+  await p.close();
+}
+
 console.log("Abrir arquivo grande (em segundo plano)");
 {
   const p = await abrir();

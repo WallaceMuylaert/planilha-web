@@ -1,5 +1,5 @@
 import { chave, type Aba, type Celula, type Estilo, type Flutuante, type Grafico, type Imagem, type RegraCondicional, type Intervalo, type Validacao, type Tabela, type EstiloCondicional, type Comentario, type Link, type TipoGrafico, type Planilha } from "./model";
-import { interpretar, mudancasOrdenarPor, type NivelOrdem, mudancaRemover, mudancasAutoSoma, mudancasLimparFormato, Historico, alternarEstilo, celulasDoIntervalo, comandoCelulas, desmesclar, estiloDerivado, excluirColunas, excluirLinhas, inserirColunas, inserirLinhas, mesclar, mudancaEstilo, mudancaLimpar, mudancaTexto, mudancasBordas, mudancasOrdenar, mudancasPreencher, ocultarReexibir, type AjusteEstilo, type Comando, type Mudanca } from "./edicao";
+import { interpretar, mudancasOrdenarPor, type NivelOrdem, mudancaRemover, mudancasAutoSoma, mudancasLimparFormato, Historico, alternarEstilo, celulasDoIntervalo, comandoCelulas, desmesclar, estiloDerivado, excluirColunas, excluirLinhas, inserirColunas, inserirLinhas, mesclar, mudancaEstilo, mudancaLimpar, mudancaTexto, mudancasBordas, mudancasOrdenar, mudancasPreencher, mudancasColar, copiarCelulas, type CopiaInterna, type ModoDeColar, ocultarReexibir, type AjusteEstilo, type Comando, type Mudanca } from "./edicao";
 import { escreverXlsx } from "./escrever";
 import { formulaDeTela, formulaParaTela, recalcular } from "./formulas";
 import { deTSV, paraTSV } from "./colar";
@@ -119,6 +119,7 @@ export class VisualizadorPlanilha {
   readonly #endereco: HTMLInputElement;
   readonly #conteudo: HTMLInputElement;
   #pincel: Estilo | null = null;
+  #copia: { texto: string; dados: CopiaInterna } | null = null;
   readonly #barraAbas: HTMLDivElement;
   readonly #observador: ResizeObserver;
   #planilha: Planilha | null = null;
@@ -302,6 +303,7 @@ export class VisualizadorPlanilha {
     this.#rolagem.addEventListener("copy", (e) => this.#aoCopiar(e, false));
     this.#rolagem.addEventListener("cut", (e) => this.#aoCopiar(e, true));
     this.#rolagem.addEventListener("paste", (e) => this.#aoColar(e));
+    this.#rolagem.addEventListener("contextmenu", (e) => this.#menuDeCelula(e));
     this.#observador = new ResizeObserver(() => this.#agendar());
     this.#observador.observe(area);
     this.#atualizarFaixa();
@@ -2005,6 +2007,7 @@ export class VisualizadorPlanilha {
   async copiarSelecao(): Promise<void> {
     const texto = this.#textoDaSelecao();
     if (texto === null) return;
+    this.#guardarCopia(texto);
     try {
       await copiarTexto(texto);
     } catch {
@@ -2279,7 +2282,7 @@ export class VisualizadorPlanilha {
   async #colarDaAreaDeTransferencia(): Promise<void> {
     try {
       const t = await navigator.clipboard.readText();
-      if (t) this.colarTexto(t);
+      if (t) this.#colarCom(t, "tudo");
     } catch {
       /* o navegador não deixou ler a área de transferência: use Ctrl+V */
     }
@@ -2719,6 +2722,7 @@ export class VisualizadorPlanilha {
     const texto = this.#textoDaSelecao();
     if (texto === null || !e.clipboardData) return;
     e.clipboardData.setData("text/plain", texto);
+    this.#guardarCopia(texto);
     e.preventDefault();
     if (cortar && this.#opcoes.editavel) this.#limparSelecao();
   }
@@ -2728,7 +2732,78 @@ export class VisualizadorPlanilha {
     const t = e.clipboardData?.getData("text/plain") ?? "";
     if (t === "") return;
     e.preventDefault();
-    this.colarTexto(t);
+    this.#colarCom(t, "tudo");
+  }
+
+  /** Botão direito numa célula (ao editar): copiar, colar, colar especial, estrutura, limpar, nota e link. */
+  #menuDeCelula(e: MouseEvent): void {
+    if (!this.#opcoes.editavel || !this.#aba) return;
+    const alvo = this.#alvo(e as PointerEvent);
+    if (!alvo || alvo.zona !== "celula") return;
+    e.preventDefault();
+    this.#confirmarEdicao();
+    const r = this.#intervalo;
+    if (!r || alvo.l < r.l1 || alvo.l > r.l2 || alvo.c < r.c1 || alvo.c > r.c2) {
+      this.#sel = { l: alvo.l, c: alvo.c };
+      this.#foco = { l: alvo.l, c: alvo.c };
+      this.#aoMudarSelecao();
+    }
+    this.#rolagem.focus({ preventScroll: true });
+    const itens: Array<[string, () => void]> = [
+      ["Recortar", () => void this.copiarSelecao().then(() => this.#limparSelecao())],
+      ["Copiar", () => void this.copiarSelecao()],
+      ["Colar", () => void this.#colarDaAreaDeTransferencia()],
+      ["Colar só valores", () => void this.colarEspecial("valores")],
+      ["Colar só fórmulas", () => void this.colarEspecial("formulas")],
+      ["Colar só formatos", () => void this.colarEspecial("formatos")],
+      ["Inserir linha", () => this.#estrutura("inserirLinha")],
+      ["Inserir coluna", () => this.#estrutura("inserirColuna")],
+      ["Excluir linha", () => this.#estrutura("excluirLinha")],
+      ["Excluir coluna", () => this.#estrutura("excluirColuna")],
+      ["Limpar conteúdo", () => this.#limpar("conteudo")],
+      ["Nota…", () => void this.editarComentario()],
+      ["Link…", () => void this.editarLink()],
+    ];
+    // depois da ação o foco volta para a grade (Ctrl+Z, setas etc. continuam valendo)
+    this.#abrirMenu(e.clientX, e.clientY, itens.map(([t, f]) => [t, () => { f(); this.#rolagem.focus({ preventScroll: true }); }] as [string, () => void]));
+  }
+
+  /** Guarda as células copiadas (com fórmulas e formatos) para colar dentro da própria planilha. */
+  #guardarCopia(texto: string): void {
+    const aba = this.#aba;
+    const r = this.#intervaloUtil();
+    this.#copia = aba && r ? { texto, dados: copiarCelulas(aba, r) } : null;
+  }
+
+  /** Se o texto é o que copiamos daqui, cola as células (fórmulas e formatos); senão cola o texto. */
+  #colarCom(texto: string, modo: ModoDeColar): void {
+    const aba = this.#aba;
+    const p = this.#planilha;
+    const r = this.#intervaloUtil();
+    const copia = this.#copia;
+    if (!copia || copia.texto !== texto || !this.#opcoes.editavel || !aba || !p || !r) {
+      if (modo !== "formatos") this.colarTexto(texto);
+      return;
+    }
+    const ms = mudancasColar(p, aba, copia.dados, r, modo, this.#regiao);
+    if (!ms.length) return;
+    this.#aplicar(modo === "tudo" ? "Colar" : "Colar especial", ms);
+    const nl = copia.dados.celulas.length;
+    const nc = copia.dados.celulas[0]?.length ?? 0;
+    const unica = nl === 1 && nc === 1;
+    this.#sel = { l: r.l1, c: r.c1 };
+    this.#foco = unica ? { l: r.l2, c: r.c2 } : { l: r.l1 + nl - 1, c: r.c1 + nc - 1 };
+    this.#aoMudarSelecao();
+  }
+
+  /** Colar especial: `valores`, `formulas` ou `formatos` do que foi copiado; `tudo` é o colar comum. */
+  async colarEspecial(modo: ModoDeColar): Promise<void> {
+    try {
+      const t = await navigator.clipboard.readText();
+      if (t) this.#colarCom(t, modo);
+    } catch {
+      /* o navegador não deixou ler a área de transferência */
+    }
   }
 
   /** Cola texto (tabulação entre colunas, quebra de linha entre linhas) a partir da célula selecionada. */

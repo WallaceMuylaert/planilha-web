@@ -698,3 +698,87 @@ export class Historico {
     this.#futuros = [];
   }
 }
+
+// ---------------------------------------------------------------- colar com fórmulas e formatos
+
+export type ModoDeColar = "tudo" | "valores" | "formulas" | "formatos";
+
+/** Células copiadas dentro da própria planilha: a grade (linhas × colunas) e onde ela estava. */
+export interface CopiaInterna {
+  celulas: Array<Array<Celula | undefined>>;
+  l1: number;
+  c1: number;
+}
+
+/** Guarda uma cópia das células do intervalo (os objetos são clonados: editar depois não muda a cópia). */
+export function copiarCelulas(aba: Aba, i: Intervalo): CopiaInterna {
+  const celulas: CopiaInterna["celulas"] = [];
+  for (let l = i.l1; l <= i.l2; l++) {
+    const linha: Array<Celula | undefined> = [];
+    for (let c = i.c1; c <= i.c2; c++) {
+      const x = aba.celulas.get(chave(l, c));
+      linha.push(x ? { ...x } : undefined);
+    }
+    celulas.push(linha);
+  }
+  return { celulas, l1: i.l1, c1: i.c1 };
+}
+
+/**
+ * Cola uma cópia interna a partir de `destino`. `tudo` leva fórmulas (referências deslocadas) e formatos;
+ * `valores` leva só o resultado; `formulas` leva fórmulas e valores sem o formato; `formatos` só o formato.
+ * Uma célula só copiada se repete por todo o intervalo `alvo` (como no Excel).
+ */
+export function mudancasColar(planilha: Planilha, aba: Aba, copia: CopiaInterna, alvo: Intervalo, modo: ModoDeColar, regiao: Regiao = PT_BR): Mudanca[] {
+  const nl = copia.celulas.length;
+  const nc = copia.celulas[0]?.length ?? 0;
+  if (!nl || !nc) return [];
+  const unica = nl === 1 && nc === 1;
+  const l2 = unica ? Math.max(alvo.l2, alvo.l1) : alvo.l1 + nl - 1;
+  const c2 = unica ? Math.max(alvo.c2, alvo.c1) : alvo.c1 + nc - 1;
+  const m: Mudanca[] = [];
+  for (let l = alvo.l1; l <= Math.min(l2, LIM_LINHAS_COLAR); l++) {
+    for (let c = alvo.c1; c <= Math.min(c2, LIM_COLUNAS_COLAR); c++) {
+      const dl = unica ? 0 : l - alvo.l1;
+      const dc = unica ? 0 : c - alvo.c1;
+      const origem = copia.celulas[dl]?.[dc];
+      const destino = aba.celulas.get(chave(l, c));
+      const fmtDe = (estilo: number): string => planilha.estilos[estilo]?.formato ?? "General";
+      if (modo === "formatos") {
+        const estilo = origem?.estilo ?? 0;
+        if (!destino && estilo === 0) continue;
+        const cel: Celula = { valor: destino?.valor ?? null, texto: "", estilo };
+        if (destino?.erro) cel.erro = true;
+        if (destino?.formula !== undefined) cel.formula = destino.formula;
+        cel.texto = destino?.erro ? destino.texto : formatarValor(cel.valor, fmtDe(estilo), regiao);
+        m.push(mudanca(aba, l, c, cel));
+        continue;
+      }
+      if (modo === "tudo") {
+        if (!origem) {
+          m.push(mudanca(aba, l, c, undefined));
+          continue;
+        }
+        const cel: Celula = { ...origem };
+        if (origem.formula !== undefined) cel.formula = copiarFormula(origem.formula, l - (copia.l1 + dl), c - (copia.c1 + dc));
+        m.push(mudanca(aba, l, c, cel));
+        continue;
+      }
+      // valores ou fórmulas: mantém o formato de quem recebe
+      const estilo = destino?.estilo ?? 0;
+      if (!origem) {
+        m.push(destino ? mudancaLimpar(aba, l, c) : mudanca(aba, l, c, undefined));
+        continue;
+      }
+      const cel: Celula = { valor: origem.valor, texto: origem.texto, estilo };
+      if (origem.erro) cel.erro = true;
+      if (modo === "formulas" && origem.formula !== undefined) cel.formula = copiarFormula(origem.formula, l - (copia.l1 + dl), c - (copia.c1 + dc));
+      if (!origem.erro) cel.texto = formatarValor(origem.valor, fmtDe(estilo), regiao);
+      m.push(mudanca(aba, l, c, cel));
+    }
+  }
+  return m;
+}
+
+const LIM_LINHAS_COLAR = 1048575;
+const LIM_COLUNAS_COLAR = 16383;

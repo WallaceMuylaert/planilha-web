@@ -45,7 +45,7 @@ Legenda do U2: ✅ feito · 🟡 parcial · ❌ falta. Caixinha: `[x]` quando o 
 | Congelar painéis | ? | ✅ | | [x] |
 | Abas: criar, renomear, ocultar, excluir | ? | ✅ | | [x] |
 | Mover e copiar abas (arrastar) | ? | ❌ | conferido no código: não há arrastar para reordenar | [ ] |
-| Colar especial (só valores, só formato) | ? | ❌ | | [ ] |
+| Colar especial (só valores, fórmulas, formatos) | ? | ✅ | por menu; copiar dentro da planilha leva fórmula deslocada e formato | [x] |
 | Pincel de formatação | ? | ✅ | | [x] |
 | Autoajuste inteligente ao colar | ? | ❌ | | [ ] |
 | Várias seleções (Ctrl + clique) | ? | ❌ | | [ ] |
@@ -130,7 +130,7 @@ Legenda do U2: ✅ feito · 🟡 parcial · ❌ falta. Caixinha: `[x]` quando o 
 | Toque: rolar, selecionar, pinça de zoom | ? | 🟡 | testado só com toque simulado, não em aparelho | [ ] |
 | Leitor de tela | ? | 🟡 | anuncia a célula ativa; falta testar com NVDA ou VoiceOver | [ ] |
 | Teclado completo | ? | ✅ | | [x] |
-| Menu de contexto (botão direito) nas células | ? | ❌ | só nas abas | [ ] |
+| Menu de contexto (botão direito) nas células | ? | ✅ | copiar, colar, colar especial, estrutura, limpar, nota, link | [x] |
 
 ## Colaboração e integração
 
