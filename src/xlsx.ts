@@ -124,7 +124,7 @@ export function lerReferencia(ref: string): { l: number; c: number } {
   return { l: Number(m[2]) - 1, c: colunaParaIndice(m[1]!) };
 }
 
-function larguraPx(w: number): number {
+export function larguraPx(w: number): number {
   return Math.trunc(((256 * w + Math.trunc(128 / 7)) / 256) * 7);
 }
 

@@ -930,6 +930,19 @@ console.log("Leitor de tela");
   await p.close();
 }
 
+console.log("Abrir .xlsb");
+{
+  const p = await abrir();
+  const { readFileSync } = await import("node:fs");
+  const b64 = readFileSync(new URL("./../fixtures/sheetjs.xlsb", import.meta.url)).toString("base64");
+  await p.evaluate(async (b64) => { await window.__v.abrir(Uint8Array.from(atob(b64), (c) => c.charCodeAt(0)), "exemplo.xlsb"); }, b64);
+  ok((await celula(p, 1, 0))?.valor === "Ana", "xlsb: abre e mostra os textos");
+  ok((await celula(p, 1, 2))?.valor === 10.5, "xlsb: números");
+  ok(await p.evaluate(() => window.__v.planilha.abas[0].mesclagens.length === 1), "xlsb: mesclagem");
+  ok(p.erros.length === 0, `sem erros no console ${p.erros.join(" | ")}`);
+  await p.close();
+}
+
 console.log("Abrir arquivo grande (em segundo plano)");
 {
   const p = await abrir();

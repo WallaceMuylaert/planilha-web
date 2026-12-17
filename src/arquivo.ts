@@ -4,13 +4,14 @@ import { lerHtml, lerXml2003 } from "./htmlxml";
 import type { Planilha } from "./model";
 import { lerOds } from "./ods";
 import { ehOle, lerXls } from "./xls";
+import { lerXlsb } from "./xlsb";
 import { lerXlsx, type OpcoesLeitura } from "./xlsx";
 
 /** Abre qualquer formato que o Excel abre (e que já sabemos ler): o conteúdo decide, a extensão só desempata. */
 
 export type Formato = "xlsx" | "xls" | "ods" | "csv" | "tsv" | "html" | "xml2003" | "xlsb";
 
-export const EXTENSOES_DE_PLANILHA = ["xlsx", "xlsm", "xltx", "xltm", "xls", "xlt", "ods", "csv", "tsv", "tab", "txt", "prn", "htm", "html", "xml"];
+export const EXTENSOES_DE_PLANILHA = ["xlsx", "xlsm", "xltx", "xltm", "xlsb", "xls", "xlt", "ods", "csv", "tsv", "tab", "txt", "prn", "htm", "html", "xml"];
 
 const extensao = (nome?: string): string => (nome ?? "").toLowerCase().replace(/^.*\./, "");
 
@@ -67,7 +68,7 @@ export function lerArquivo(bytes: Uint8Array, opcoes: OpcoesArquivo = {}): Plani
     case "html": return lerHtml(decodificarTexto(bytes), opcoes);
     case "csv": return lerCsv(bytes, opcoes);
     case "tsv": return lerCsv(bytes, { ...opcoes, separador: "\t" });
-    case "xlsb": throw new Error("Arquivos .xlsb (pasta de trabalho binária) ainda não são suportados. No Excel, salve como .xlsx.");
+    case "xlsb": return lerXlsb(bytes, opcoes);
     default: throw new Error("Este arquivo não parece ser uma planilha.");
   }
 }

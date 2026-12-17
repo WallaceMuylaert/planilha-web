@@ -1,0 +1,289 @@
+import { strFromU8, unzipSync } from "fflate";
+import { Construtor } from "./construir";
+import { lerTema, resolverCor, type CorXml } from "./cores";
+import { LIMITE_DE_CELULAS, type Borda, type Estilo, type Planilha, type Valor } from "./model";
+import { FORMATOS_EMBUTIDOS, PT_BR, type Regiao } from "./numfmt";
+import { attr, els } from "./xml";
+import { BORDAS, ERROS, HORIZ, rk } from "./xls";
+import { larguraPx } from "./xlsx";
+
+/**
+ * Leitor de .xlsb (pasta de trabalho binária do Excel, BIFF12 dentro de um zip).
+ * Lê valores, formatos, fontes, cores (inclusive do tema), preenchimentos, bordas, mesclagens, larguras, alturas,
+ * linhas e colunas ocultas, abas ocultas e painéis congelados. Fórmulas vêm só com o resultado salvo
+ * (como no .xls). Gráficos, imagens, links e formatação condicional ainda não são lidos.
+ */
+
+export interface OpcoesXlsb {
+  regiao?: Regiao;
+  maxCelulas?: number;
+}
+
+interface Registro {
+  tipo: number;
+  dados: Uint8Array;
+}
+
+/** Percorre os registros: tipo (1 ou 2 bytes) e tamanho (até 4 bytes) em grupos de 7 bits. */
+function* registros(b: Uint8Array): Generator<Registro> {
+  let o = 0;
+  while (o < b.length) {
+    let tipo = b[o++]!;
+    if (tipo & 0x80) tipo = (tipo & 0x7f) | ((b[o++] ?? 0) & 0x7f) << 7;
+    let tam = 0;
+    let mult = 1;
+    for (let i = 0; i < 4 && o < b.length; i++) {
+      const x = b[o++]!;
+      tam += (x & 0x7f) * mult;
+      mult *= 128;
+      if (!(x & 0x80)) break;
+    }
+    yield { tipo, dados: b.subarray(o, Math.min(o + tam, b.length)) };
+    o += tam;
+  }
+}
+
+/** "XLWideString": tamanho (4 bytes) e UTF-16. Devolve o texto e onde terminou. */
+function textoLargo(d: DataView, o: number): { t: string; fim: number } {
+  if (o + 4 > d.byteLength) return { t: "", fim: o };
+  const n = d.getUint32(o, true);
+  if (n === 0xffffffff || o + 4 + n * 2 > d.byteLength) return { t: "", fim: Math.min(o + 4, d.byteLength) };
+  let t = "";
+  for (let i = 0; i < n; i++) t += String.fromCharCode(d.getUint16(o + 4 + i * 2, true));
+  return { t, fim: o + 4 + n * 2 };
+}
+
+const visao = (r: Registro): DataView => new DataView(r.dados.buffer, r.dados.byteOffset, r.dados.byteLength);
+
+/** BrtColor: tipo (0 automática, 1 índice, 2 RGB, 3 tema), índice, tonalidade e RGBA. */
+function corDe(d: DataView, o: number, tema: string[]): string | null {
+  if (o + 8 > d.byteLength) return null;
+  const tipo = d.getUint8(o) >> 1;
+  const indice = d.getUint8(o + 1);
+  const tint = d.getInt16(o + 2, true) / 32768;
+  const c: CorXml = { rgb: null, theme: null, indexed: null, tint: tint ? String(tint) : null };
+  if (tipo === 2) c.rgb = [4, 5, 6].map((i) => d.getUint8(o + i).toString(16).padStart(2, "0")).join("");
+  else if (tipo === 3) c.theme = String(indice);
+  else if (tipo === 1) c.indexed = String(indice);
+  else return null;
+  return resolverCor(c, tema);
+}
+
+export function lerXlsb(bytes: Uint8Array, opcoes: OpcoesXlsb = {}): Planilha {
+  let zip: Record<string, Uint8Array>;
+  try {
+    zip = unzipSync(bytes, { filter: (f) => /^xl\/(workbook\.bin|_rels\/workbook\.bin\.rels|sharedStrings\.bin|styles\.bin|theme\/theme1\.xml|worksheets\/[^/]+\.bin)$/.test(f.name) });
+  } catch {
+    throw new Error("Arquivo .xlsb inválido.");
+  }
+  const wb = zip["xl/workbook.bin"];
+  if (!wb) throw new Error("Arquivo .xlsb inválido: falta xl/workbook.bin.");
+  const tema = lerTema(zip["xl/theme/theme1.xml"] ? strFromU8(zip["xl/theme/theme1.xml"]!) : null);
+  const b = new Construtor(opcoes.regiao ?? PT_BR);
+  b.planilha.tema = tema;
+  const maxCelulas = opcoes.maxCelulas ?? LIMITE_DE_CELULAS;
+
+  // ---- pasta de trabalho: abas e sistema de datas
+  const rels = new Map<string, string>();
+  for (const r of els(zip["xl/_rels/workbook.bin.rels"] ? strFromU8(zip["xl/_rels/workbook.bin.rels"]!) : "", "Relationship")) {
+    rels.set(attr(r, "Id") ?? "", (attr(r, "Target") ?? "").replace(/^\/?(xl\/)?/, ""));
+  }
+  const abas: Array<{ nome: string; alvo: string; oculta: "hidden" | "veryHidden" | undefined }> = [];
+  let base1904 = false;
+  for (const r of registros(wb)) {
+    const d = visao(r);
+    if (r.tipo === 0x99 && r.dados.length >= 4) base1904 = (d.getUint32(0, true) & 1) !== 0;
+    else if (r.tipo === 0x9c && r.dados.length >= 8) {
+      const estado = d.getUint32(0, true);
+      const rel = textoLargo(d, 8);
+      const nome = textoLargo(d, rel.fim).t;
+      const alvo = rels.get(rel.t) ?? "";
+      // abas de gráfico e de macro não têm células
+      if (/^worksheets\//.test(alvo)) abas.push({ nome, alvo, oculta: estado === 1 ? "hidden" : estado === 2 ? "veryHidden" : undefined });
+    }
+  }
+
+  // ---- textos compartilhados
+  const sst: string[] = [];
+  if (zip["xl/sharedStrings.bin"]) {
+    for (const r of registros(zip["xl/sharedStrings.bin"]!)) if (r.tipo === 0x13 && r.dados.length >= 5) sst.push(textoLargo(visao(r), 1).t);
+  }
+
+  // ---- estilos
+  const formatos = new Map<number, string>();
+  const fontes: Array<Partial<Estilo>> = [];
+  const fundos: Array<string | null> = [];
+  const bordas: Array<Estilo["bordas"]> = [];
+  const xfs: Array<Partial<Estilo>> = [];
+  let secao = "";
+  for (const r of zip["xl/styles.bin"] ? registros(zip["xl/styles.bin"]!) : []) {
+    const d = visao(r);
+    switch (r.tipo) {
+      case 0x267: secao = "fmts"; break;
+      case 0x263: secao = "fontes"; break;
+      case 0x25b: secao = "fundos"; break;
+      case 0x265: secao = "bordas"; break;
+      case 0x272: secao = "estilosXf"; break; // XFs dos estilos de célula: não são os das células
+      case 0x269: secao = "xfs"; break;
+      case 0x26b: secao = ""; break;
+      case 0x2c: if (secao === "fmts" && r.dados.length >= 6) formatos.set(d.getUint16(0, true), textoLargo(d, 2).t); break;
+      case 0x2b: {
+        if (secao !== "fontes" || r.dados.length < 21) break;
+        const f: Partial<Estilo> = { tamanho: d.getUint16(0, true) / 20 };
+        const grbit = d.getUint16(2, true);
+        if (d.getUint16(4, true) >= 700) f.negrito = true;
+        if (grbit & 0x02) f.italico = true;
+        if (grbit & 0x08) f.tachado = true;
+        if (d.getUint8(8)) f.sublinhado = true;
+        const cor = corDe(d, 12, tema);
+        if (cor) f.cor = cor;
+        const nome = textoLargo(d, 21).t;
+        if (nome) f.fonte = nome;
+        fontes.push(f);
+        break;
+      }
+      case 0x2d: {
+        if (secao !== "fundos" || r.dados.length < 20) break;
+        fundos.push(d.getUint32(0, true) === 1 ? corDe(d, 4, tema) : null); // só preenchimento sólido
+        break;
+      }
+      case 0x2e: {
+        if (secao !== "bordas" || r.dados.length < 51) break;
+        // cima, baixo, esquerda, direita (diagonal ignorada): cor (8 bytes) e estilo (2 bytes)
+        const lado = (o: number): Borda | undefined => {
+          const e = d.getUint16(o + 8, true);
+          return e ? { estilo: BORDAS[e] ?? "thin", cor: corDe(d, o, tema) ?? "#000000" } : undefined;
+        };
+        const [cima, baixo, esq, dir] = [1, 11, 21, 31].map(lado);
+        const o: Estilo["bordas"] = {};
+        if (esq) o.esq = esq;
+        if (dir) o.dir = dir;
+        if (cima) o.cima = cima;
+        if (baixo) o.baixo = baixo;
+        bordas.push(o);
+        break;
+      }
+      case 0x2f: {
+        if (secao !== "xfs" || r.dados.length < 14) break;
+        const e: Partial<Estilo> = { ...(fontes[d.getUint16(4, true)] ?? {}) };
+        const ifmt = d.getUint16(2, true);
+        e.formato = formatos.get(ifmt) ?? FORMATOS_EMBUTIDOS[ifmt] ?? "General";
+        const fundo = fundos[d.getUint16(6, true)];
+        if (fundo) e.fundo = fundo;
+        e.bordas = { ...(bordas[d.getUint16(8, true)] ?? {}) };
+        const al = d.getUint16(12, true);
+        e.alinhamentoH = HORIZ[al & 7] ?? "general";
+        const v = (al >> 3) & 7;
+        e.alinhamentoV = v === 0 ? "top" : v === 1 ? "center" : "bottom";
+        if (al & 0x40) e.quebra = true;
+        xfs.push(e);
+        break;
+      }
+      default: break;
+    }
+  }
+  const indiceDoXf = new Map<number, number>();
+  const estiloDoXf = (i: number): number => {
+    let e = indiceDoXf.get(i);
+    if (e === undefined) {
+      e = xfs[i] ? b.estilo(xfs[i]!) : 0;
+      indiceDoXf.set(i, e);
+    }
+    return e;
+  };
+
+  // ---- planilhas
+  let total = 0;
+  for (const info of abas) {
+    const dadosDaAba = zip[`xl/${info.alvo}`];
+    const aba = b.aba(info.nome.slice(0, 31));
+    if (info.oculta) aba.oculta = info.oculta;
+    if (!dadosDaAba) continue;
+    let linha = 0;
+    let ultimaColuna = -1;
+    let linhaOculta = false;
+    const pôr = (c: number, estilo: number, valor: Valor, erro = false): void => {
+      ultimaColuna = c;
+      if (++total > maxCelulas) {
+        aba.cortada = true;
+        return;
+      }
+      const est = estiloDoXf(estilo & 0xffffff);
+      const v = typeof valor === "number" && base1904 && /[dmy]/i.test(b.planilha.estilos[est]?.formato.replace(/"[^"]*"|\[[^\]]*\]/g, "") ?? "") ? valor + 1462 : valor;
+      b.celula(aba, linha, c, v, est, erro ? { erro: true } : {});
+    };
+    for (const r of registros(dadosDaAba)) {
+      const d = visao(r);
+      const n = r.dados.length;
+      switch (r.tipo) {
+        case 0x00: { // BrtRowHdr: linha, estilo, altura (twips) e bandeiras
+          if (n < 12) break;
+          linha = d.getUint32(0, true);
+          ultimaColuna = -1;
+          const flags = d.getUint16(10, true);
+          linhaOculta = (flags & 0x1000) !== 0;
+          if (linhaOculta) aba.ocultaLinhas.add(linha);
+          const px = Math.round((d.getUint16(8, true) / 20) * (96 / 72));
+          if (px > 0 && (flags & 0x2000 || Math.abs(px - aba.alturaPadrao) > 1)) aba.alturasLinhas.set(linha, px);
+          break;
+        }
+        // com a coluna escrita: em branco, RK, erro, lógico, número, texto, texto compartilhado
+        case 0x01: if (n >= 8) { const c = d.getUint32(0, true); const e = xfs[d.getUint32(4, true) & 0xffffff]; if (e?.fundo || Object.keys(e?.bordas ?? {}).length) pôr(c, d.getUint32(4, true), null); else ultimaColuna = c; } break;
+        case 0x02: if (n >= 12) pôr(d.getUint32(0, true), d.getUint32(4, true), rk(d.getUint32(8, true))); break;
+        case 0x03: if (n >= 9) pôr(d.getUint32(0, true), d.getUint32(4, true), ERROS[d.getUint8(8)] ?? "#N/A", true); break;
+        case 0x04: if (n >= 9) pôr(d.getUint32(0, true), d.getUint32(4, true), d.getUint8(8) === 1); break;
+        case 0x05: if (n >= 16) pôr(d.getUint32(0, true), d.getUint32(4, true), d.getFloat64(8, true)); break;
+        case 0x06: if (n >= 12) pôr(d.getUint32(0, true), d.getUint32(4, true), textoLargo(d, 8).t); break;
+        case 0x07: if (n >= 12) pôr(d.getUint32(0, true), d.getUint32(4, true), sst[d.getUint32(8, true)] ?? ""); break;
+        // fórmulas: só o resultado salvo
+        case 0x08: if (n >= 12) pôr(d.getUint32(0, true), d.getUint32(4, true), textoLargo(d, 8).t); break;
+        case 0x09: if (n >= 16) pôr(d.getUint32(0, true), d.getUint32(4, true), d.getFloat64(8, true)); break;
+        case 0x0a: if (n >= 9) pôr(d.getUint32(0, true), d.getUint32(4, true), d.getUint8(8) === 1); break;
+        case 0x0b: if (n >= 9) pôr(d.getUint32(0, true), d.getUint32(4, true), ERROS[d.getUint8(8)] ?? "#N/A", true); break;
+        // versões "curtas": a coluna é a seguinte à da célula anterior da linha
+        case 0x0c: if (n >= 4) { const e = xfs[d.getUint32(0, true) & 0xffffff]; if (e?.fundo || Object.keys(e?.bordas ?? {}).length) pôr(ultimaColuna + 1, d.getUint32(0, true), null); else ultimaColuna++; } break;
+        case 0x0d: if (n >= 8) pôr(ultimaColuna + 1, d.getUint32(0, true), rk(d.getUint32(4, true))); break;
+        case 0x0e: if (n >= 5) pôr(ultimaColuna + 1, d.getUint32(0, true), ERROS[d.getUint8(4)] ?? "#N/A", true); break;
+        case 0x0f: if (n >= 5) pôr(ultimaColuna + 1, d.getUint32(0, true), d.getUint8(4) === 1); break;
+        case 0x10: if (n >= 12) pôr(ultimaColuna + 1, d.getUint32(0, true), d.getFloat64(4, true)); break;
+        case 0x11: if (n >= 8) pôr(ultimaColuna + 1, d.getUint32(0, true), textoLargo(d, 4).t); break;
+        case 0x12: if (n >= 8) pôr(ultimaColuna + 1, d.getUint32(0, true), sst[d.getUint32(4, true)] ?? ""); break;
+        case 0x3c: { // BrtColInfo: colunas, largura (1/256 de caractere) e bandeiras
+          if (n < 18) break;
+          const [ini, fim] = [d.getUint32(0, true), d.getUint32(4, true)];
+          const largura = larguraPx(d.getUint32(8, true) / 256);
+          const oculta = (d.getUint16(16, true) & 1) !== 0;
+          for (let c = ini; c <= Math.min(fim, 1000); c++) {
+            aba.largurasColunas.set(c, largura);
+            if (oculta) aba.ocultaColunas.add(c);
+          }
+          break;
+        }
+        case 0xb0: // BrtMergeCell
+          if (n >= 16) aba.mesclagens.push({ l1: d.getUint32(0, true), l2: d.getUint32(4, true), c1: d.getUint32(8, true), c2: d.getUint32(12, true) });
+          break;
+        case 0x89: // BrtBeginWsView: grade ligada ou não
+          if (n >= 2) aba.mostrarGrade = (d.getUint16(0, true) & 0x04) !== 0;
+          break;
+        case 0x97: { // BrtPane: só painéis congelados
+          if (n < 29) break;
+          if (d.getUint8(28) & 1) {
+            aba.congelarColunas = Math.round(d.getFloat64(0, true));
+            aba.congelarLinhas = Math.round(d.getFloat64(8, true));
+          }
+          break;
+        }
+        case 0x1e5: { // BrtWsFmtInfo: altura padrão da linha (twips)
+          if (n >= 8) {
+            const tw = d.getUint16(6, true);
+            if (tw >= 100 && tw <= 4096) aba.alturaPadrao = Math.round((tw / 20) * (96 / 72));
+          }
+          break;
+        }
+        default: break;
+      }
+    }
+  }
+  if (!b.planilha.abas.length) throw new Error("Nenhuma planilha neste .xlsb.");
+  return b.planilha;
+}

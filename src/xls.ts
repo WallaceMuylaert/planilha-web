@@ -148,11 +148,11 @@ class Cursor {
   }
 }
 
-const ERROS: Record<number, string> = { 0x00: "#NULL!", 0x07: "#DIV/0!", 0x0f: "#VALUE!", 0x17: "#REF!", 0x1d: "#NAME?", 0x24: "#NUM!", 0x2a: "#N/A" };
-const BORDAS = ["", "thin", "medium", "dashed", "dotted", "thick", "double", "hair", "mediumDashed", "dashDot", "mediumDashDot", "dashDotDot", "mediumDashDotDot", "slantDashDot"];
-const HORIZ: Array<Estilo["alinhamentoH"]> = ["general", "left", "center", "right", "fill", "justify", "center", "justify"];
+export const ERROS: Record<number, string> = { 0x00: "#NULL!", 0x07: "#DIV/0!", 0x0f: "#VALUE!", 0x17: "#REF!", 0x1d: "#NAME?", 0x24: "#NUM!", 0x2a: "#N/A" };
+export const BORDAS = ["", "thin", "medium", "dashed", "dotted", "thick", "double", "hair", "mediumDashed", "dashDot", "mediumDashDot", "dashDotDot", "mediumDashDotDot", "slantDashDot"];
+export const HORIZ: Array<Estilo["alinhamentoH"]> = ["general", "left", "center", "right", "fill", "justify", "center", "justify"];
 
-function rk(v: number): number {
+export function rk(v: number): number {
   const n = v & 2 ? v >> 2 : (() => {
     const b = new DataView(new ArrayBuffer(8));
     b.setUint32(4, v & 0xfffffffc, true);

@@ -117,12 +117,13 @@ Um gráfico na divisa de duas páginas pode ser cortado pelo navegador.
 `abrir(bytes, nome)` (ou `lerArquivo(bytes, { nome })`) olha o **conteúdo**, não só a extensão:
 
 - **.xlsx / .xlsm / .xltx / .xltm**: completo (estilos, fórmulas, gráficos, imagens, condicional, filtro, tabelas, validação, notas, links, impressão).
+- **.xlsb** (pasta de trabalho binária do Excel): valores, textos, estilos (fonte, cores e tema, preenchimento, bordas, alinhamento, formato), mesclagens, larguras, alturas, linhas, colunas e abas ocultas, painéis congelados. Fórmulas vêm com o resultado salvo, como no .xls; gráficos, imagens e links ainda não.
 - **.xls** (Excel 97–2003): valores, fórmulas (resultado salvo), estilos, bordas, mesclagens, larguras, painéis congelados.
 - **.ods** (LibreOffice/OpenOffice): valores, fórmulas, formatos, estilos, mesclagens, tamanhos, painéis.
 - **.csv / .tsv / .txt**: separador e codificação (UTF-8, UTF-16, Windows-1252) descobertos sozinhos; linha `sep=`; zero à esquerda e números longos (CPF, processo) ficam como texto.
 - **HTML com tabela** e **Planilha XML 2003** (o "xls" que muitos sistemas exportam).
 
-Salvar: CSV/TSV voltam como CSV/TSV (UTF-8 com BOM, para o Excel ler os acentos); os outros formatos são salvos como `.xlsx`. Ainda não abre `.xlsb`, `.xls` do Excel 95 e arquivos com senha (a mensagem diz o que fazer).
+Salvar: CSV/TSV voltam como CSV/TSV (UTF-8 com BOM, para o Excel ler os acentos); os outros formatos são salvos como `.xlsx`. Ainda não abre `.xls` do Excel 95 e arquivos com senha (a mensagem diz o que fazer).
 
 ## Arquivos grandes e desempenho
 
@@ -182,7 +183,7 @@ Funções soltas (rodam sem tela): `lerArquivo`, `lerXlsx`, `escreverXlsx`, `ler
 ```bash
 npm install
 npm run dev        # playground local
-npm test           # 216 testes de lógica
+npm test           # 228 testes de lógica
 npm run typecheck
 npm run build      # gera ./dist (o que vai para o npm)
 npm run build:demo # gera ./site (o que vai para o GitHub Pages)
@@ -193,7 +194,7 @@ O `e2e` precisa do `npm run dev` ligado e de `PLAYWRIGHT_CHROMIUM=/caminho/do/ch
 
 ## O que ainda não tem
 
-- `.xlsb`, `.xls` do Excel 95 e arquivos com senha.
+- `.xls` do Excel 95 e arquivos com senha; no `.xlsb`, as fórmulas, os gráficos, as imagens e os links (o `.xlsx` lê tudo isso).
 - Fórmulas de matriz dinâmica (`FILTRAR`, `CLASSIFICAR`…); constantes de matriz só com números, textos, lógicos e erros.
 - Formas e caixas de texto, sparklines, tabelas dinâmicas, filtros por condição ("maior que…") de outros programas.
 - Editar séries, eixos e cores de um gráfico pela tela.
