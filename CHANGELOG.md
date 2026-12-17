@@ -1,4 +1,4 @@
-# Histórico de mudanças
+# Histórico de mudanças do U2 Sheet
 
 Segue [Versionamento Semântico](https://semver.org/lang/pt-BR/). Enquanto a versão começa com `0.`, a API pode mudar entre versões.
 

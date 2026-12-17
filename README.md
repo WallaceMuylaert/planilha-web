@@ -1,6 +1,6 @@
-# planilha
+# U2 Sheet
 
-Visualizador e editor de planilhas no navegador, em TypeScript, desenhado em canvas e com a cara do Excel.
+**U2** (pacote `u2-sheet`): visualizador e editor de planilhas no navegador, em TypeScript, desenhado em canvas e com a cara do Excel.
 Sem instalar programa, sem servidor: o arquivo é lido e desenhado na própria página. Código aberto (MIT).
 
 **Playground:** https://wallacemuylaert.github.io/planilha-web/ (abre com um exemplo; arraste um arquivo de planilha para a página para ver o seu).
@@ -16,7 +16,7 @@ Sem instalar programa, sem servidor: o arquivo é lido e desenhado na própria p
 ## Instalação
 
 ```bash
-npm install planilha
+npm install u2-sheet
 ```
 
 Pacote ESM com tipos; a única dependência é o `fflate`. A tela precisa de um navegador. A leitura e a gravação (`lerArquivo`, `escreverXlsx`) também rodam no Node 18+.
@@ -24,7 +24,7 @@ Pacote ESM com tipos; a única dependência é o `fflate`. A tela precisa de um 
 ## Uso
 
 ```ts
-import { VisualizadorPlanilha } from "planilha";
+import { VisualizadorPlanilha } from "u2-sheet";
 
 const v = new VisualizadorPlanilha(document.getElementById("grade")!);
 await v.abrir(await arquivo.arrayBuffer(), arquivo.name); // assíncrono: mostra o carregamento

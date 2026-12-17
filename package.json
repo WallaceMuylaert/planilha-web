@@ -1,5 +1,5 @@
 {
-  "name": "planilha",
+  "name": "u2-sheet",
   "version": "0.1.0",
   "description": "Visualizador e editor de planilhas .xlsx no navegador, em TypeScript e canvas: fórmulas, gráficos, imagens e formatação condicional.",
   "license": "MIT",
@@ -24,6 +24,7 @@
   },
   "author": "Wallace Muylaert",
   "keywords": [
+    "u2",
     "xlsx",
     "excel",
     "spreadsheet",
