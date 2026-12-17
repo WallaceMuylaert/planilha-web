@@ -968,6 +968,20 @@ console.log("Abrir .xlsb");
   await p.close();
 }
 
+console.log("Fórmulas do .xlsb e do .xls");
+for (const ext of ["xlsb", "xls"]) {
+  const p = await abrir();
+  const { readFileSync } = await import("node:fs");
+  const b64 = readFileSync(new URL(`./../fixtures/formulas.${ext}`, import.meta.url)).toString("base64");
+  await p.evaluate(async ([b64, ext]) => { await window.__v.abrir(Uint8Array.from(atob(b64), (c) => c.charCodeAt(0)), `f.${ext}`); }, [b64, ext]);
+  ok((await celula(p, 0, 2))?.formula === "A1+B1*2", `${ext}: a fórmula chega ao visualizador (${(await celula(p, 0, 2))?.formula})`);
+  ok((await celula(p, 0, 2))?.valor === 19, `${ext}: valor salvo`);
+  await p.evaluate(() => window.__v.definirCelula(0, 0, "10"));
+  ok((await celula(p, 0, 2))?.valor === 24, `${ext}: editar A1 recalcula C1 (${(await celula(p, 0, 2))?.valor})`);
+  ok(p.erros.length === 0, `${ext}: sem erros no console ${p.erros.join(" | ")}`);
+  await p.close();
+}
+
 console.log("Abrir arquivo grande (em segundo plano)");
 {
   const p = await abrir();
