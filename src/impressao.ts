@@ -102,6 +102,7 @@ thead{display:table-header-group}
         css.push(`font-family:${pilhaDeFonte(est.fonte)}`.replace(/"/g, "'"), `font-size:${est.tamanho}pt`);
         if (!est.corAutomatica) css.push(`color:${est.cor}`);
         if (est.quebra) css.push("white-space:normal;word-wrap:break-word");
+        if (est.recuo) css.push(`padding-${est.alinhamentoH === "right" ? "right" : "left"}:${est.recuo * 9 + 3}px`);
         css.push(`vertical-align:${est.alinhamentoV === "center" ? "middle" : est.alinhamentoV}`);
       }
       const negrito = ef?.negrito ?? est?.negrito;
@@ -125,7 +126,14 @@ thead{display:table-header-group}
       const a = ancoras.get(k);
       const span = a ? `${a.cs > 1 ? ` colspan="${a.cs}"` : ""}${a.rs > 1 ? ` rowspan="${a.rs}"` : ""}` : "";
       const texto = ef?.esconderValor ? "" : (cel?.texto ?? "");
-      h += `<td${span}${css.length ? ` style="${esc(css.join(";"))}"` : ""}>${esc(texto)}</td>`;
+      // no papel só ficam o texto de lado (±90°) e o empilhado; os ângulos intermediários saem na horizontal.
+      // A rotação vai num <span>, para não girar também o fundo e as bordas da célula.
+      const r = est?.rotacao;
+      const interno = r === 90 ? `<span style="display:inline-block;writing-mode:vertical-rl;transform:rotate(180deg)">${esc(texto)}</span>`
+        : r === -90 ? `<span style="display:inline-block;writing-mode:vertical-rl">${esc(texto)}</span>`
+        : r === 255 ? `<span style="display:inline-block;writing-mode:vertical-rl;text-orientation:upright">${esc(texto)}</span>`
+        : esc(texto);
+      h += `<td${span}${css.length ? ` style="${esc(css.join(";"))}"` : ""}>${interno}</td>`;
     }
     return `${h}</tr>`;
   };

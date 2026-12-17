@@ -67,7 +67,7 @@ Ao tirar da tela, chame `v.destruir()`. Para só ler os dados, sem tela: `lerArq
 - **Digitar:** comece a digitar numa célula (ou F2 / duplo clique). Enter desce, Tab vai à direita, Esc cancela. Números, datas (`01/02/2024`), porcentagens (`25%`) e verdadeiro/falso são entendidos como no Excel, conforme a `regiao`.
 - **Desfazer/refazer:** Ctrl+Z / Ctrl+Y. Colar ou formatar muitas células é um passo só.
 - **Copiar, recortar e colar:** Ctrl+C / X / V, com texto separado por tabulações (cola no Excel e vem do Excel).
-- **Formatar:** negrito, itálico, sublinhado, tachado, fonte, tamanho, cores, alinhamento, quebra de texto, mesclar, bordas, formato do número (moeda, %, data…) e pincel.
+- **Formatar:** negrito, itálico, sublinhado, tachado, fonte, tamanho, cores, alinhamento, **recuo e orientação do texto** (inclinado, vertical, empilhado), quebra de texto, mesclar, bordas, formato do número (moeda, %, data…) e pincel.
 - **Estrutura:** inserir, excluir, ocultar e reexibir linhas e colunas; redimensionar arrastando a divisa (duplo clique ajusta ao conteúdo); congelar painéis.
 - **Abas:** `+` cria; duplo clique renomeia; botão direito renomeia, oculta, reexibe e exclui. As fórmulas acompanham o nome novo.
 - **Alça de preenchimento:** arraste o quadradinho da seleção para continuar números, datas, "Item 1", dias e meses, ou copiar fórmulas; duplo clique preenche até o fim dos dados vizinhos. Ctrl+D e Ctrl+R repetem para baixo e para a direita.
@@ -183,11 +183,11 @@ Funções soltas (rodam sem tela): `lerArquivo`, `lerXlsx`, `escreverXlsx`, `ler
 ```bash
 npm install
 npm run dev        # playground local
-npm test           # 228 testes de lógica
+npm test           # 233 testes de lógica
 npm run typecheck
 npm run build      # gera ./dist (o que vai para o npm)
 npm run build:demo # gera ./site (o que vai para o GitHub Pages)
-npm run e2e        # 192 verificações no navegador de verdade
+npm run e2e        # 202 verificações no navegador de verdade
 ```
 
 O `e2e` precisa do `npm run dev` ligado e de `PLAYWRIGHT_CHROMIUM=/caminho/do/chrome`. O playground é publicado pelo GitHub Actions a cada push na `main` (`.github/workflows/pages.yml`; em **Settings → Pages → Source: GitHub Actions**).
@@ -198,7 +198,7 @@ O `e2e` precisa do `npm run dev` ligado e de `PLAYWRIGHT_CHROMIUM=/caminho/do/ch
 - Fórmulas de matriz dinâmica (`FILTRAR`, `CLASSIFICAR`…); constantes de matriz só com números, textos, lógicos e erros.
 - Formas e caixas de texto, sparklines, tabelas dinâmicas, filtros por condição ("maior que…") de outros programas.
 - Editar séries, eixos e cores de um gráfico pela tela.
-- Estilos de célula, recuo e orientação do texto, e as guias Fórmulas e Revisão.
+- Estilos de célula (os "Bom", "Ruim", "Título" do Excel) e as guias Fórmulas e Revisão.
 - Notas em conversa (comentários encadeados): o texto é lido, mas gravado como nota simples.
 - Em Linux sem a Calibri, é usada a Carlito (de mesma medida), se houver acesso ao Google Fonts.
 

@@ -2352,6 +2352,16 @@ export class VisualizadorPlanilha {
       corFundo: (c) => this.#formatar({ fundo: c }),
       alinharH: (h) => this.#formatar({ alinhamentoH: h }),
       quebra: () => this.#formatar({ quebra: !this.#estiloAtivo()?.quebra }),
+      recuo: (delta) => {
+        const e = this.#estiloAtivo();
+        const n = Math.max(0, Math.min(15, (e?.recuo ?? 0) + delta));
+        // como o Excel: recuar um texto "geral" o alinha à esquerda
+        this.#formatar({ recuo: n || undefined, ...(n > 0 && (!e || e.alinhamentoH === "general") ? { alinhamentoH: "left" as const } : {}) });
+      },
+      orientar: (graus) => {
+        this.#formatar({ rotacao: graus || undefined });
+        if (graus) this.#crescerLinhasParaTextoInclinado();
+      },
       formato: (cod) => this.#formatar({ formato: cod }),
       mesclar: () => this.#mesclarOuDesfazer(),
       bordas: (t) => {
@@ -3117,6 +3127,42 @@ export class VisualizadorPlanilha {
     return saida;
   }
 
+  /** Como o Excel: ao inclinar ou empilhar o texto, a linha cresce o bastante para ele caber (nunca diminui). */
+  #crescerLinhasParaTextoInclinado(): void {
+    const aba = this.#aba;
+    const p = this.#planilha;
+    const r = this.#intervalo;
+    const ctx = this.#canvas.getContext("2d");
+    if (!aba || !p || !r || !ctx) return;
+    let mudou = false;
+    for (let l = r.l1; l <= Math.min(r.l2, r.l1 + 500); l++) {
+      let precisa = 0;
+      for (let c = r.c1; c <= Math.min(r.c2, r.c1 + 100); c++) {
+        const cel = aba.celulas.get(chave(l, c));
+        const est = cel && p.estilos[cel.estilo];
+        if (!cel || !est?.rotacao || !cel.texto) continue;
+        ctx.font = fonteCss(est);
+        if (est.rotacao === 255) {
+          // letras empilhadas: uma por linha
+          precisa = Math.max(precisa, [...cel.texto.replace(/\n/g, "")].length * est.tamanho * PX * 1.2 + 6);
+          continue;
+        }
+        const rad = (est.rotacao * Math.PI) / 180;
+        const larg = ctx.measureText(cel.texto.replace(/\n/g, " ")).width;
+        precisa = Math.max(precisa, Math.abs(larg * Math.sin(rad)) + est.tamanho * PX * 1.2 * Math.abs(Math.cos(rad)) + 6);
+      }
+      const alvo = Math.min(400, Math.ceil(precisa));
+      if (alvo > (aba.alturasLinhas.get(l) ?? aba.alturaPadrao)) {
+        aba.alturasLinhas.set(l, alvo);
+        mudou = true;
+      }
+    }
+    if (mudou) {
+      this.#montarGeometria(aba);
+      this.#agendar();
+    }
+  }
+
   /** Imprime a aba atual (ou a área de impressão). No diálogo do navegador dá para escolher "Salvar como PDF". */
   imprimir(): void {
     const aba = this.#aba;
@@ -3411,21 +3457,46 @@ export class VisualizadorPlanilha {
       areaW = r.w + extra;
     }
 
+    const rotacao = est.rotacao && est.rotacao !== 255 ? est.rotacao : 0;
+    if (rotacao) {
+      // texto inclinado: uma linha, centrada (ou encostada de lado) na célula, e cortada nas bordas dela
+      ctx.save();
+      ctx.beginPath();
+      ctx.rect(r.x, r.y, r.w, r.h);
+      ctx.clip();
+      const rad = (rotacao * Math.PI) / 180;
+      const ocupaW = Math.abs(largTexto * Math.cos(rad)) + Math.abs(tam * 1.2 * Math.sin(rad));
+      const ocupaH = Math.abs(largTexto * Math.sin(rad)) + Math.abs(tam * 1.2 * Math.cos(rad));
+      const cx = h === "left" ? r.x + pad + ocupaW / 2 : h === "right" ? r.x + r.w - pad - ocupaW / 2 : r.x + r.w / 2;
+      const cy = est.alinhamentoV === "top" ? r.y + ocupaH / 2 : est.alinhamentoV === "center" ? r.y + r.h / 2 : r.y + r.h - ocupaH / 2;
+      ctx.translate(cx, cy);
+      ctx.rotate(-rad);
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      ctx.fillText(texto.replace(/\n/g, " "), 0, 0);
+      if (est.sublinhado) ctx.fillRect(-largTexto / 2, tam * 0.55, largTexto, 1);
+      if (est.tachado) ctx.fillRect(-largTexto / 2, 0, largTexto, 1);
+      ctx.restore();
+      return;
+    }
+    // recuo: 3 espaços por nível, só para texto à esquerda ou à direita
+    const recuoPx = est.recuo && (h === "left" || h === "right") ? est.recuo * 3 * ctx.measureText(" ").width : 0;
+
     ctx.save();
     ctx.beginPath();
     ctx.rect(areaX, r.y, areaW, r.h);
     ctx.clip();
 
-    const linhas: string[] = est.quebra ? quebrarTexto((t) => ctx.measureText(t).width, texto, r.w - 2 * pad) : [texto.replace(/\n/g, " ")];
+    const linhas: string[] = est.rotacao === 255 ? [...texto.replace(/\n/g, "")] : est.quebra ? quebrarTexto((t) => ctx.measureText(t).width, texto, r.w - 2 * pad) : [texto.replace(/\n/g, " ")];
 
     const alturaLinha = tam * 1.2;
     const blocoH = alturaLinha * linhas.length;
     let yy = est.alinhamentoV === "top" ? r.y + alturaLinha - 3 : est.alinhamentoV === "center" ? r.y + (r.h - blocoH) / 2 + alturaLinha - 3 : r.y + r.h - blocoH + alturaLinha - 3;
     for (const linha of linhas) {
       largTexto = ctx.measureText(linha).width;
-      let xx = areaX + pad;
-      if (h === "center") xx = r.x + (r.w - largTexto) / 2;
-      else if (h === "right") xx = r.x + r.w - pad - largTexto;
+      let xx = areaX + pad + recuoPx;
+      if (h === "center" || est.rotacao === 255) xx = r.x + (r.w - largTexto) / 2;
+      else if (h === "right") xx = r.x + r.w - pad - recuoPx - largTexto;
       ctx.fillText(linha, xx, yy);
       if (est.sublinhado) ctx.fillRect(xx, yy + 1.5, largTexto, 1);
       if (est.tachado) ctx.fillRect(xx, yy - tam * 0.3, largTexto, 1);

@@ -97,6 +97,13 @@ function lerEstilos(xml: string | null, tema: string[]): Estilo[] {
     if (b.dir) est.bordas.dir = b.dir;
     if (b.cima) est.bordas.cima = b.cima;
     if (b.baixo) est.bordas.baixo = b.baixo;
+    const recuo = Math.min(15, Math.trunc(Number(attr(al, "indent") ?? 0)));
+    if (recuo > 0) est.recuo = recuo;
+    const rot = Number(attr(al, "textRotation") ?? 0);
+    // no arquivo: 1 a 90 sobe, 91 a 180 desce (graus - 90), 255 empilha
+    if (rot === 255) est.rotacao = 255;
+    else if (rot >= 1 && rot <= 90) est.rotacao = rot;
+    else if (rot >= 91 && rot <= 180) est.rotacao = 90 - rot;
     return est;
   });
 }

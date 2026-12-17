@@ -176,6 +176,12 @@ export function lerXlsb(bytes: Uint8Array, opcoes: OpcoesXlsb = {}): Planilha {
         const v = (al >> 3) & 7;
         e.alinhamentoV = v === 0 ? "top" : v === 1 ? "center" : "bottom";
         if (al & 0x40) e.quebra = true;
+        const trot = d.getUint8(10);
+        if (trot === 255) e.rotacao = 255;
+        else if (trot >= 1 && trot <= 90) e.rotacao = trot;
+        else if (trot >= 91 && trot <= 180) e.rotacao = 90 - trot;
+        const recuo = Math.min(15, d.getUint8(11));
+        if (recuo > 0) e.recuo = recuo;
         xfs.push(e);
         break;
       }

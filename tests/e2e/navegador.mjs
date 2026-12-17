@@ -912,6 +912,31 @@ console.log("Toque (celular e tablet)");
   await ctx.close();
 }
 
+console.log("Recuo e orientação do texto");
+{
+  const p = await abrir();
+  await p.evaluate(() => window.__v.definirCelula(21, 9, "texto"));
+  await clicar(p, 21, 9);
+  const est = () => p.evaluate(() => { const c = window.__v.planilha.abas[0].celulas.get("21,9"); const e = window.__v.planilha.estilos[c.estilo]; return { recuo: e.recuo, rotacao: e.rotacao, h: e.alinhamentoH }; });
+  await p.getByRole("button", { name: "Orientação e recuo do texto" }).click();
+  await p.getByRole("button", { name: "Aumentar recuo", exact: true }).click();
+  const a = await est();
+  ok(a.recuo === 1 && a.h === "left", `aumentar o recuo alinha à esquerda (${JSON.stringify(a)})`);
+  await p.getByRole("button", { name: "Orientação e recuo do texto" }).click();
+  await p.getByRole("button", { name: "Diminuir recuo", exact: true }).click();
+  ok((await est()).recuo === undefined, "diminuir o recuo até zero tira o recuo");
+  await p.getByRole("button", { name: "Orientação e recuo do texto" }).click();
+  await p.getByRole("button", { name: "Girar texto para cima", exact: true }).click();
+  ok((await est()).rotacao === 90, "girar o texto para cima");
+  await p.keyboard.press("Control+z");
+  ok((await est()).rotacao === undefined, "Ctrl+Z desfaz a rotação");
+  // a faixa continua cabendo em 1200 px com o botão novo
+  const larg = await p.evaluate(() => { const f = document.querySelector("[role=application]").closest("div").parentElement; return [document.documentElement.scrollWidth, innerWidth]; });
+  ok(larg[0] <= larg[1], `a página não ganha rolagem lateral (${larg})`);
+  ok(p.erros.length === 0, `sem erros no console ${p.erros.join(" | ")}`);
+  await p.close();
+}
+
 console.log("Leitor de tela");
 {
   const p = await abrir();

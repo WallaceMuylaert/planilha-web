@@ -19,6 +19,10 @@ export interface Estilo {
   alinhamentoH: "general" | "left" | "center" | "right" | "justify" | "fill";
   alinhamentoV: "top" | "center" | "bottom";
   quebra: boolean;
+  /** Recuo do texto (níveis do Excel, de 1 a 15), à esquerda ou à direita. */
+  recuo?: number | undefined;
+  /** Orientação do texto em graus: de -90 a 90 (positivo sobe); 255 = letras empilhadas. */
+  rotacao?: number | undefined;
   formato: string; // código de formato numérico
   bordas: { esq?: Borda | undefined; dir?: Borda | undefined; cima?: Borda | undefined; baixo?: Borda | undefined };
 }

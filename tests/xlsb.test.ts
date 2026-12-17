@@ -39,8 +39,8 @@ function xlsbDeTeste(opcoes: { sistema1904?: boolean } = {}): Uint8Array {
   const fonte = (tam: number, bold: boolean, c: number[], nome: string): number[] =>
     rec(0x2b, [...u16(tam * 20), ...u16(bold ? 0 : 0), ...u16(bold ? 700 : 400), ...u16(0), 0, 2, 0, 0, ...c, 1, ...wide(nome)]);
   const borda = (cima: number, esq: number): number[] => rec(0x2e, [0, ...cor(2, 0, [255, 0, 0]), ...u16(cima), ...cor(0), ...u16(0), ...cor(2, 0, [0, 0, 255]), ...u16(esq), ...cor(0), ...u16(0), ...cor(0), ...u16(0)]);
-  const xf = (ifmt: number, ifnt: number, ifill: number, iborda: number, al: number): number[] =>
-    rec(0x2f, [...u16(0), ...u16(ifmt), ...u16(ifnt), ...u16(ifill), ...u16(iborda), 0, 0, ...u16(al), ...u16(0)]);
+  const xf = (ifmt: number, ifnt: number, ifill: number, iborda: number, al: number, trot = 0, recuo = 0): number[] =>
+    rec(0x2f, [...u16(0), ...u16(ifmt), ...u16(ifnt), ...u16(ifill), ...u16(iborda), trot, recuo, ...u16(al), ...u16(0)]);
   const estilos = [
     ...rec(0x116, []),
     ...rec(0x267, u32(1)), ...rec(0x2c, [...u16(164), ...wide('0.0"x"')]), ...rec(0x268, []),
@@ -60,7 +60,7 @@ function xlsbDeTeste(opcoes: { sistema1904?: boolean } = {}): Uint8Array {
     ...xf(0, 0, 0, 0, 0),
     ...xf(164, 1, 2, 1, 2 | (1 << 3) | 0x40), // formato próprio, verdana negrito, fundo amarelo, bordas, centro, meio, quebra
     ...xf(14, 0, 0, 0, 3), // data, à direita
-    ...xf(0, 0, 0, 0, 0),
+    ...xf(0, 0, 0, 0, 1, 135, 2), // à esquerda, girado 45° para baixo, recuo 2
     ...rec(0x26a, []),
     ...rec(0x26b, u32(0)), ...rec(0x26c, []),
   ];
@@ -77,7 +77,7 @@ function xlsbDeTeste(opcoes: { sistema1904?: boolean } = {}): Uint8Array {
     ...rec(0x3c, [...u32(2), ...u32(2), ...u32(8 * 256), ...u32(0), ...u16(1)]), // coluna C: oculta
     ...rec(0x187, []), ...rec(0x91, []),
     // linha 0: texto compartilhado, número com formato próprio, texto direto, vazio com fundo
-    ...linha(0), ...rec(0x07, [...cel(0, 1), ...u32(0)]), ...rec(0x05, [...cel(1, 1), ...f64(1.5)]), ...rec(0x06, [...cel(2, 0), ...wide("direto")]), ...rec(0x01, cel(3, 1)),
+    ...linha(0), ...rec(0x07, [...cel(0, 1), ...u32(0)]), ...rec(0x05, [...cel(1, 1), ...f64(1.5)]), ...rec(0x06, [...cel(2, 0), ...wide("direto")]), ...rec(0x01, cel(3, 1)), ...rec(0x06, [...cel(4, 3), ...wide("girado")]),
     // linha 1: RK inteiro, RK com centésimos, lógico, erro
     ...linha(1, 600, 0x2000), ...rec(0x02, [...cel(0, 0), ...u32((42 << 2) | 2)]), ...rec(0x02, [...cel(1, 0), ...u32((12345 << 2) | 3)]), ...rec(0x04, [...cel(2, 0), 1]), ...rec(0x03, [...cel(3, 0), 0x07]),
     // linha 2 oculta: fórmulas (resultado salvo) e data
@@ -154,6 +154,13 @@ describe("xlsb", () => {
     // os XFs de estilo de célula não deslocam os índices: o xf 2 é a data, à direita
     expect(est(2, 4).alinhamentoH).toBe("right");
     expect(est(2, 4).formato).toMatch(/d|m|y/);
+  });
+
+  it("orientação e recuo do texto", () => {
+    const p = lerXlsb(xlsbDeTeste());
+    const e = p.estilos[v(p, 0, 4)!.estilo]!;
+    expect(e.rotacao).toBe(-45);
+    expect(e.recuo).toBe(2);
   });
 
   it("célula vazia só com fundo é mantida", () => {

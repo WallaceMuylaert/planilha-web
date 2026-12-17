@@ -63,8 +63,9 @@ function xmlEstilos(estilos: Estilo[], dxfs: string[] = []): string {
       if (!formatos.has(e.formato)) formatos.set(e.formato, 164 + formatos.size);
       nf = formatos.get(e.formato)!;
     }
-    const alinha = e.alinhamentoH !== "general" || e.alinhamentoV !== "bottom" || e.quebra;
-    const al = alinha ? `<alignment${e.alinhamentoH !== "general" ? ` horizontal="${e.alinhamentoH}"` : ""}${e.alinhamentoV !== "bottom" ? ` vertical="${e.alinhamentoV}"` : ""}${e.quebra ? ' wrapText="1"' : ""}/>` : "";
+    const alinha = e.alinhamentoH !== "general" || e.alinhamentoV !== "bottom" || e.quebra || !!e.recuo || !!e.rotacao;
+    const rot = e.rotacao === 255 ? 255 : e.rotacao ? (e.rotacao > 0 ? e.rotacao : 90 - e.rotacao) : 0; // abaixo da horizontal: 90 + graus
+    const al = alinha ? `<alignment${e.alinhamentoH !== "general" ? ` horizontal="${e.alinhamentoH}"` : ""}${e.alinhamentoV !== "bottom" ? ` vertical="${e.alinhamentoV}"` : ""}${rot ? ` textRotation="${rot}"` : ""}${e.quebra ? ' wrapText="1"' : ""}${e.recuo ? ` indent="${e.recuo}"` : ""}/>` : "";
     const attrs = `numFmtId="${nf}" fontId="${f}" fillId="${fu}" borderId="${b}" xfId="0" applyNumberFormat="1" applyFont="1" applyFill="1" applyBorder="1"${alinha ? ' applyAlignment="1"' : ""}`;
     return al ? `<xf ${attrs}>${al}</xf>` : `<xf ${attrs}/>`;
   });

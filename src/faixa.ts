@@ -26,6 +26,10 @@ export interface AcoesEdicao {
   corFundo(cor: string | null): void;
   alinharH(h: "left" | "center" | "right"): void;
   alinharV(a: "top" | "center" | "bottom"): void;
+  /** Aumenta (+1) ou diminui (-1) o recuo do texto. */
+  recuo(delta: 1 | -1): void;
+  /** Orientação do texto em graus (-90 a 90; 0 = horizontal; 255 = letras empilhadas). */
+  orientar(graus: number): void;
   quebra(): void;
   formato(codigo: string): void;
   casas(delta: 1 | -1): void;
@@ -134,6 +138,7 @@ const ICONES: Record<string, string> = {
   funil: "M4 5h16l-6 7v6l-4 2v-8z",
   link: "M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1",
   nota: "M4 4h16v12H9l-5 4z M8 9h8 M8 12h5",
+  orientacaoTexto: "M5 19l7-7 M12 12l2-5 5 5-5 2z M4 20h6",
   imprimir: "M7 9V3h10v6 M7 17H4V9h16v8h-3 M7 13h10v8H7z",
   orientacao: "M6 3h9l3 3v15H6z M14 3v4h4",
   area: "M4 4h16v16H4z M4 9h16 M9 4v16",
@@ -463,6 +468,11 @@ export function criarFaixa(a: AcoesFaixa): Faixa {
     ctl.meio = g(botao("Centralizar verticalmente", "Alinhar no meio", depois(() => ed.alinharV("center")), { icone: "meio" }));
     ctl.baixo = g(botao("Alinhar embaixo", "Alinhar embaixo", depois(() => ed.alinharV("bottom")), { icone: "baixo" }));
     ctl.quebra = g(botao("Quebrar texto", "Quebra o texto em várias linhas dentro da célula", depois(ed.quebra), { icone: "quebra", rotulo: "Quebrar texto" }));
+    const mOrientar = g(botao("Orientação e recuo do texto", "Orientação do texto (inclinado, vertical) e recuo", (e) => menu(e.currentTarget as HTMLElement, [
+      ["Aumentar recuo", () => ed.recuo(1)], ["Diminuir recuo", () => ed.recuo(-1)], "-",
+      ["Horizontal", () => ed.orientar(0)], ["Ângulo no sentido anti-horário", () => ed.orientar(45)], ["Ângulo no sentido horário", () => ed.orientar(-45)],
+      ["Texto vertical (empilhado)", () => ed.orientar(255)], ["Girar texto para cima", () => ed.orientar(90)], ["Girar texto para baixo", () => ed.orientar(-90)],
+    ]), { icone: "orientacaoTexto" }));
     ctl.esq = g(botao("Alinhar à esquerda", "Alinhar à esquerda", depois(() => ed.alinharH("left")), { icone: "esq" }));
     ctl.cen = g(botao("Centralizar", "Centralizar", depois(() => ed.alinharH("center")), { icone: "cen" }));
     ctl.dir = g(botao("Alinhar à direita", "Alinhar à direita", depois(() => ed.alinharH("right")), { icone: "dir" }));
@@ -504,7 +514,7 @@ export function criarFaixa(a: AcoesFaixa): Faixa {
     inicio = [
       grupo(colar, coluna(linha(recortar, bCopiar), linha(ctl.pincel))),
       grupo(coluna(linha(ctl.fonte, ctl.tamanho, maisF, menosF), linha(ctl.n, ctl.i, ctl.u, ctl.t, bBordas, bFundo, bCorFonte))),
-      grupo(coluna(linha(ctl.topo, ctl.meio, ctl.baixo, ctl.quebra), linha(ctl.esq, ctl.cen, ctl.dir, ctl.mesclar))),
+      grupo(coluna(linha(ctl.topo, ctl.meio, ctl.baixo, ctl.quebra, mOrientar), linha(ctl.esq, ctl.cen, ctl.dir, ctl.mesclar))),
       grupo(coluna(linha(ctl.formato), linha(moeda, pct, mil, maisC, menosC))),
       grupo(coluna(mInserir, mExcluir, mFormato)),
       grupo(coluna(linha(soma, mPreencher, mTabela), linha(mLimpar, mCondicional)), mOrdenar),
