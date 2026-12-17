@@ -3,6 +3,9 @@ import { indiceParaColuna } from "./xlsx";
 import type { Aba, Borda, Estilo, Planilha } from "./model";
 import { FORMATOS_EMBUTIDOS } from "./numfmt";
 import { xmlCondicionais } from "./condicionalXlsx";
+import { xmlValidacoes } from "./validacao";
+import { xmlTabela } from "./tabela";
+import { xmlComentarios, xmlLinks, xmlVmlDasNotas } from "./notas";
 import { xmlDoDesenho, xmlDoGrafico } from "./escreverGraficos";
 
 /** Grava a planilha em .xlsx. Guarda o que o leitor entende: valores, fórmulas, estilos, mesclagens, tamanhos, painéis congelados. */
@@ -73,7 +76,7 @@ const EXTENSOES: Record<string, string> = { "image/png": "png", "image/jpeg": "j
 
 const larguraEmCaracteres = (px: number): number => Math.round((px / 7) * 1e6) / 1e6;
 
-function xmlAba(aba: Aba, compartilhadas: Map<string, number>, lista: string[], temDesenho = false, condicionais = ""): string {
+function xmlAba(aba: Aba, compartilhadas: Map<string, number>, lista: string[], temDesenho = false, condicionais = "", tabelas: string[] = [], links = "", vml: string | null = null): string {
   const sst = (t: string): number => {
     let i = compartilhadas.get(t);
     if (i === undefined) {
@@ -122,12 +125,13 @@ function xmlAba(aba: Aba, compartilhadas: Map<string, number>, lista: string[], 
     : "";
   const mesclas = aba.mesclagens.map((m) => `<mergeCell ref="${indiceParaColuna(m.c1)}${m.l1 + 1}:${indiceParaColuna(m.c2)}${m.l2 + 1}"/>`);
 
-  return `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><worksheet ${NS} ${NS_R}><sheetViews><sheetView workbookViewId="0"${aba.mostrarGrade ? "" : ' showGridLines="0"'}>${painel}</sheetView></sheetViews><sheetFormatPr defaultRowHeight="${aba.alturaPadrao * 0.75}" defaultColWidth="${larguraEmCaracteres(aba.larguraPadrao)}"/>${cols.length ? `<cols>${cols.join("")}</cols>` : ""}<sheetData>${linhas.join("")}</sheetData>${xmlFiltro(aba)}${mesclas.length ? `<mergeCells count="${mesclas.length}">${mesclas.join("")}</mergeCells>` : ""}${condicionais}${temDesenho ? '<drawing r:id="rId1"/>' : ""}</worksheet>`;
+  return `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><worksheet ${NS} ${NS_R}><sheetViews><sheetView workbookViewId="0"${aba.mostrarGrade ? "" : ' showGridLines="0"'}>${painel}</sheetView></sheetViews><sheetFormatPr defaultRowHeight="${aba.alturaPadrao * 0.75}" defaultColWidth="${larguraEmCaracteres(aba.larguraPadrao)}"/>${cols.length ? `<cols>${cols.join("")}</cols>` : ""}<sheetData>${linhas.join("")}</sheetData>${xmlFiltro(aba)}${mesclas.length ? `<mergeCells count="${mesclas.length}">${mesclas.join("")}</mergeCells>` : ""}${condicionais}${xmlValidacoes(aba.validacoes ?? [], (m) => `${indiceParaColuna(m.c1)}${m.l1 + 1}:${indiceParaColuna(m.c2)}${m.l2 + 1}`)}${links}${temDesenho ? '<drawing r:id="rId1"/>' : ""}${vml ? `<legacyDrawing r:id="${vml}"/>` : ""}${tabelas.length ? `<tableParts count="${tabelas.length}">${tabelas.map((id) => `<tablePart r:id="${id}"/>`).join("")}</tableParts>` : ""}</worksheet>`;
 }
 
 function xmlFiltro(aba: Aba): string {
   const f = aba.filtro;
-  if (!f) return "";
+  // filtro de tabela: vai dentro do arquivo da tabela, não da aba
+  if (!f || (f.tabela && aba.tabelas?.some((t) => t.nome === f.tabela))) return "";
   const i = f.intervalo;
   const colunas = [...f.colunas].sort((a, b) => a[0] - b[0]).map(([c, marcados]) => {
     const itens = [...marcados].filter((t) => t !== "").map((t) => `<filter val="${escaparXml(t)}"/>`).join("");
@@ -145,6 +149,8 @@ export function escreverXlsx(p: Planilha): Uint8Array {
   const extras: string[] = [];
   let nGraficos = 0;
   let nDesenhos = 0;
+  let nTabelas = 0;
+  let nNotas = 0;
   const dxfs = new Pool();
   const midias = new Set<string>();
   let nImagens = 0;
@@ -153,12 +159,41 @@ export function escreverXlsx(p: Planilha): Uint8Array {
   abas.forEach((a, i) => {
     const objetos = [...(a.imagens ?? []), ...(a.graficos ?? [])];
     const regras = xmlCondicionais(a.condicionais ?? [], (m) => `${indiceParaColuna(m.c1)}${m.l1 + 1}:${indiceParaColuna(m.c2)}${m.l2 + 1}`, (x) => dxfs.id(x));
-    arquivos[`xl/worksheets/sheet${i + 1}.xml`] = strToU8(xmlAba(a, compartilhadas, lista, objetos.length > 0, regras));
-    if (!objetos.length) return;
+    const relsAba: string[] = [];
+    const idsTabelas: string[] = [];
+    let proximo = objetos.length ? 2 : 1;
+    const ref = (m: { l1: number; c1: number; l2: number; c2: number }): string => `${indiceParaColuna(m.c1)}${m.l1 + 1}:${indiceParaColuna(m.c2)}${m.l2 + 1}`;
+    for (const t of a.tabelas ?? []) {
+      const n = ++nTabelas;
+      arquivos[`xl/tables/table${n}.xml`] = strToU8(xmlTabela(a, t, n, ref));
+      extras.push(`<Override PartName="/xl/tables/table${n}.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.table+xml"/>`);
+      const id = proximo++;
+      relsAba.push(rel(id, "table", `../tables/table${n}.xml`));
+      idsTabelas.push(`rId${id}`);
+    }
+    const links = xmlLinks(a.links ?? new Map(), proximo);
+    proximo += links.rels.length;
+    relsAba.push(...links.rels);
+    let idVml: string | null = null;
+    if (a.comentarios?.size) {
+      const n = ++nNotas;
+      arquivos[`xl/comments${n}.xml`] = strToU8(xmlComentarios(a.comentarios));
+      arquivos[`xl/drawings/vmlDrawing${n}.vml`] = strToU8(xmlVmlDasNotas(a.comentarios, n));
+      extras.push(`<Override PartName="/xl/comments${n}.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.comments+xml"/>`);
+      midias.add('<Default Extension="vml" ContentType="application/vnd.openxmlformats-officedocument.vmlDrawing"/>');
+      relsAba.push(rel(proximo++, "comments", `../comments${n}.xml`));
+      idVml = `rId${proximo}`;
+      relsAba.push(rel(proximo++, "vmlDrawing", `../drawings/vmlDrawing${n}.vml`));
+    }
+    arquivos[`xl/worksheets/sheet${i + 1}.xml`] = strToU8(xmlAba(a, compartilhadas, lista, objetos.length > 0, regras, idsTabelas, links.xml, idVml));
+    if (!objetos.length) {
+      if (relsAba.length) arquivos[`xl/worksheets/_rels/sheet${i + 1}.xml.rels`] = relacoes(relsAba);
+      return;
+    }
     const d = ++nDesenhos;
     arquivos[`xl/drawings/drawing${d}.xml`] = strToU8(xmlDoDesenho(a, objetos));
     extras.push(`<Override PartName="/xl/drawings/drawing${d}.xml" ContentType="application/vnd.openxmlformats-officedocument.drawing+xml"/>`);
-    arquivos[`xl/worksheets/_rels/sheet${i + 1}.xml.rels`] = relacoes([rel(1, "drawing", `../drawings/drawing${d}.xml`)]);
+    arquivos[`xl/worksheets/_rels/sheet${i + 1}.xml.rels`] = relacoes([rel(1, "drawing", `../drawings/drawing${d}.xml`), ...relsAba]);
     const rels = objetos.map((g, k) => {
       if (g.tipo === "imagem") {
         const extensao = EXTENSOES[g.mime] ?? "bin";
@@ -177,7 +212,7 @@ export function escreverXlsx(p: Planilha): Uint8Array {
   const sst = lista.map((t) => `<si><t xml:space="preserve">${escaparXml(t)}</t></si>`).join("");
   arquivos["xl/sharedStrings.xml"] = strToU8(`<?xml version="1.0" encoding="UTF-8" standalone="yes"?><sst ${NS} count="${lista.length}" uniqueCount="${lista.length}">${sst}</sst>`);
   arquivos["xl/styles.xml"] = strToU8(xmlEstilos(p.estilos, dxfs.itens));
-  arquivos["xl/workbook.xml"] = strToU8(`<?xml version="1.0" encoding="UTF-8" standalone="yes"?><workbook ${NS} ${NS_R}><bookViews><workbookView/></bookViews><sheets>${abas.map((a, i) => `<sheet name="${escaparXml(a.nome.slice(0, 31))}" sheetId="${i + 1}" r:id="rId${i + 1}"/>`).join("")}</sheets></workbook>`);
+  arquivos["xl/workbook.xml"] = strToU8(`<?xml version="1.0" encoding="UTF-8" standalone="yes"?><workbook ${NS} ${NS_R}><bookViews><workbookView/></bookViews><sheets>${abas.map((a, i) => `<sheet name="${escaparXml(a.nome.slice(0, 31))}" sheetId="${i + 1}"${a.oculta ? ` state="${a.oculta}"` : ""} r:id="rId${i + 1}"/>`).join("")}</sheets></workbook>`);
   arquivos["xl/_rels/workbook.xml.rels"] = strToU8(`<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">${abas.map((_, i) => `<Relationship Id="rId${i + 1}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet${i + 1}.xml"/>`).join("")}<Relationship Id="rId${abas.length + 1}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/><Relationship Id="rId${abas.length + 2}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/sharedStrings" Target="sharedStrings.xml"/></Relationships>`);
   arquivos["_rels/.rels"] = strToU8(`<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/></Relationships>`);
   arquivos["[Content_Types].xml"] = strToU8(`<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/>${[...midias].join("")}<Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/>${abas.map((_, i) => `<Override PartName="/xl/worksheets/sheet${i + 1}.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>`).join("")}<Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/><Override PartName="/xl/sharedStrings.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sharedStrings+xml"/>${extras.join("")}</Types>`);

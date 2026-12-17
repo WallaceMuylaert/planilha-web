@@ -278,10 +278,10 @@ export function lerXls(bytes: Uint8Array, opcoes: OpcoesXls = {}): Planilha {
   const porPosicao = new Map(regs.map((r, i) => [r.pos, i]));
   let total = 0;
   for (const info of abas) {
-    if (info.oculta) continue;
     const inicio = porPosicao.get(info.pos);
     if (inicio === undefined) continue;
     const aba = b.aba(info.nome.slice(0, 31));
+    if (info.oculta) aba.oculta = "hidden";
     let congelado = false;
     let painel: [number, number] = [0, 0];
     let formulaPendente: { l: number; c: number; xf: number } | null = null;

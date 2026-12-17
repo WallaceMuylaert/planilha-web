@@ -69,6 +69,7 @@ function trocarReferencias(p: Planilha, de: string, para: string | null): () => 
       desfazer.push(() => void (g.xmlOriginal = xml));
     }
     for (const r of aba.condicionais ?? []) r.formulas?.forEach((_, i) => trocar(r.formulas as unknown as Record<number, string>, i));
+    for (const v of aba.validacoes ?? []) for (const k of ["formula1", "formula2"] as const) if (v[k] && !v[k]!.startsWith('"')) trocar(v, k);
   }
   return () => {
     for (const d of desfazer.reverse()) d();
@@ -88,6 +89,25 @@ export function comandoRenomearAba(p: Planilha, aba: Aba, nome: string): Comando
     desfazer() {
       voltar();
       aba.nome = antigo;
+    },
+  };
+}
+
+/** Abas que aparecem na barra (pelo menos uma precisa ficar visível). */
+export const abasVisiveis = (p: Planilha): Aba[] => p.abas.filter((a) => !a.oculta);
+
+/** Oculta ou reexibe uma aba. Não oculta a última visível (o Excel também não deixa). */
+export function comandoOcultarAba(p: Planilha, aba: Aba, ocultar: boolean): Comando | null {
+  if (ocultar && (aba.oculta || abasVisiveis(p).length < 2)) return null;
+  if (!ocultar && !aba.oculta) return null;
+  const antes = aba.oculta;
+  return {
+    rotulo: ocultar ? "Ocultar aba" : "Reexibir aba",
+    fazer() {
+      aba.oculta = ocultar ? "hidden" : undefined;
+    },
+    desfazer() {
+      aba.oculta = antes;
     },
   };
 }

@@ -638,6 +638,168 @@ console.log("Abas, localizar, filtro e alça");
   await p.close();
 }
 
+console.log("Validação de dados");
+{
+  const p = await abrir();
+  await clicar(p, 22, 1); // B23
+  await p.getByRole("button", { name: "Dados", exact: true }).click();
+  await p.getByRole("button", { name: "Validação", exact: true }).click();
+  const dlg = p.getByRole("dialog", { name: "Validação de dados" });
+  await dlg.getByLabel("Permitir").selectOption("list");
+  await dlg.getByLabel(/^Itens/).fill("Sim; Não");
+  await dlg.getByLabel(/selecionar a célula/).fill("Escolha Sim ou Não");
+  await dlg.getByRole("button", { name: "OK" }).click();
+  ok(await p.evaluate(() => window.__v.planilha.abas[0].validacoes?.[0]?.formula1 === '"Sim,Não"'), "cria a lista pela faixa");
+  ok((await p.getByRole("tooltip").textContent())?.includes("Escolha Sim ou Não"), "mostra a mensagem ao selecionar");
+  await p.keyboard.press("Alt+ArrowDown");
+  ok((await p.getByRole("option").count()) === 2, "Alt+↓ abre a lista com 2 opções");
+  await p.keyboard.press("ArrowDown");
+  await p.keyboard.press("Enter");
+  ok((await celula(p, 22, 1))?.valor === "Não", "Enter escolhe o item");
+  // a seta ▼ ao lado da célula também abre
+  const seta = await p.evaluate(() => {
+    const a = window.__v.planilha.abas[0];
+    const r = document.querySelector("canvas").getBoundingClientRect();
+    let x = 46; let y = 24;
+    for (let i = 0; i < 2; i++) x += a.largurasColunas.get(i) ?? a.larguraPadrao;
+    for (let i = 0; i < 23; i++) y += a.alturasLinhas.get(i) ?? a.alturaPadrao;
+    return { x: r.left + x + 8, y: r.top + y - 6 };
+  });
+  await p.mouse.click(seta.x, seta.y);
+  ok((await p.getByRole("listbox").count()) === 1, "clique na ▼ abre a lista");
+  await p.getByRole("option", { name: "Sim" }).click();
+  ok((await celula(p, 22, 1))?.valor === "Sim", "clique escolhe o item");
+  await p.keyboard.type("Talvez");
+  await p.keyboard.press("Enter");
+  ok((await p.getByRole("alertdialog").count()) === 1, "valor fora da lista mostra aviso");
+  await p.getByRole("button", { name: "Cancelar" }).click();
+  ok((await celula(p, 22, 1))?.valor === "Sim", "Cancelar mantém o valor anterior");
+  for (let i = 0; i < 3; i++) await p.keyboard.press("Control+z"); // "Sim", "Não" e a validação
+  ok(await p.evaluate(() => !window.__v.planilha.abas[0].validacoes), "Ctrl+Z desfaz a validação");
+  // lista vinda de um intervalo (regressão: "=$J$23:$J$23" era recusado como inválido)
+  await clicar(p, 23, 1);
+  await p.getByRole("button", { name: "Validação", exact: true }).click();
+  await dlg.getByLabel("Permitir").selectOption("list");
+  await dlg.getByLabel(/^Itens/).fill("=$B$21:$B$22");
+  await dlg.getByRole("button", { name: "OK" }).click();
+  ok(await p.evaluate(() => window.__v.planilha.abas[0].validacoes?.at(-1)?.formula1 === "$B$21:$B$22"), "lista a partir de um intervalo (=$B$21:$B$22)");
+  ok(p.erros.length === 0, `sem erros no console ${p.erros.join(" | ")}`);
+  await p.close();
+}
+
+console.log("Tabela");
+{
+  const p = await abrir();
+  const tab = () => p.evaluate(() => window.__v.planilha.abas[0].tabelas?.[0] ?? null);
+  await clicar(p, 20, 9); // J21: livre na planilha de exemplo
+  for (const linha of [["Nome", "Valor"], ["Ana", "10"], ["Bia", "20"]]) {
+    await p.keyboard.type(linha[0]);
+    await p.keyboard.press("Tab");
+    await p.keyboard.type(linha[1]);
+    await p.keyboard.press("Enter");
+    await p.keyboard.press("ArrowLeft");
+  }
+  await clicar(p, 21, 9);
+  await p.keyboard.press("Control+t");
+  let t = await tab();
+  ok(t?.intervalo.l1 === 20 && t.intervalo.l2 === 22 && t.intervalo.c1 === 9 && t.intervalo.c2 === 10, "Ctrl+T cria a tabela na região dos dados");
+  ok(await p.evaluate(() => window.__v.planilha.abas[0].filtro?.tabela === "Tabela1"), "e liga o filtro no cabeçalho");
+  await p.getByRole("button", { name: "Início", exact: true }).click();
+  await p.getByRole("button", { name: "Formatar como tabela" }).click();
+  await p.getByText("Verde", { exact: true }).click();
+  ok((await tab())?.estilo === "TableStyleMedium7", "menu troca o estilo");
+  await p.getByRole("button", { name: "Formatar como tabela" }).click();
+  await p.getByText("Linha de totais").click();
+  t = await tab();
+  ok(t?.totais && t.intervalo.l2 === 23 && (await celula(p, 23, 10))?.valor === 30, "linha de totais soma a última coluna");
+  await p.getByRole("button", { name: "Formatar como tabela" }).click();
+  await p.getByText("Converter Tabela1 em intervalo").click();
+  ok((await tab()) === null && (await celula(p, 20, 9))?.estilo.fundo, "converter em intervalo mantém as cores nas células");
+  await p.keyboard.press("Control+z");
+  ok((await tab())?.nome === "Tabela1", "Ctrl+Z traz a tabela de volta");
+  ok(p.erros.length === 0, `sem erros no console ${p.erros.join(" | ")}`);
+  await p.close();
+}
+
+console.log("Notas e links");
+{
+  const p = await abrir();
+  await clicar(p, 24, 9); // J25
+  await p.keyboard.press("Shift+F2");
+  await p.locator("textarea[data-pergunta]").fill("Primeira linha\nSegunda");
+  await p.keyboard.press("Control+Enter");
+  ok(await p.evaluate(() => window.__v.planilha.abas[0].comentarios?.get("24,9")?.texto === "Primeira linha\nSegunda"), "Shift+F2 cria a nota (Ctrl+Enter confirma)");
+  const { x, y } = await centro(p, 24, 9);
+  await p.mouse.move(x, y);
+  ok((await p.getByRole("tooltip").textContent())?.includes("Segunda"), "passar o mouse mostra a nota");
+  await clicar(p, 25, 9);
+  await p.keyboard.press("Control+k");
+  await p.locator("input[data-pergunta]").fill("javascript:alert(1)");
+  await p.keyboard.press("Enter");
+  ok((await p.locator("input[data-pergunta]").count()) === 1, "endereço perigoso é recusado e pede outro");
+  await p.locator("input[data-pergunta]").fill("www.pge.rj.gov.br");
+  await p.keyboard.press("Enter");
+  const c = await celula(p, 25, 9);
+  ok(c?.texto === "www.pge.rj.gov.br" && c.estilo.sublinhado && c.estilo.cor === "#0563C1", "Ctrl+K cria o link, azul e sublinhado");
+  const alvo = await centro(p, 25, 9);
+  await p.keyboard.down("Control");
+  const [popup] = await Promise.all([p.waitForEvent("popup", { timeout: 5000 }).catch(() => null), p.mouse.click(alvo.x, alvo.y)]);
+  await p.keyboard.up("Control");
+  ok(popup?.url().startsWith("https://www.pge.rj.gov.br"), "Ctrl+clique abre o link em outra aba");
+  await popup?.close();
+  for (let i = 0; i < 2; i++) await p.keyboard.press("Control+z");
+  ok(await p.evaluate(() => !window.__v.planilha.abas[0].links && !window.__v.planilha.abas[0].comentarios), "Ctrl+Z desfaz link e nota");
+  ok(p.erros.length === 0, `sem erros no console ${p.erros.join(" | ")}`);
+  await p.close();
+}
+
+console.log("Ocultar e reexibir aba");
+{
+  const p = await abrir();
+  await p.getByRole("button", { name: "Nova aba" }).click();
+  const nomes = () => p.evaluate(() => window.__v.planilha.abas.map((a) => a.nome + (a.oculta ? "*" : "")));
+  const nova = (await nomes()).at(-1);
+  await p.getByRole("button", { name: nova, exact: true }).click({ button: "right" });
+  await p.getByRole("menuitem", { name: "Ocultar" }).click();
+  ok((await nomes()).includes(`${nova}*`) && (await p.getByRole("button", { name: nova, exact: true }).count()) === 0, "botão direito oculta a aba");
+  const primeira = (await nomes())[0];
+  await p.getByRole("button", { name: primeira, exact: true }).click({ button: "right" });
+  await p.getByRole("menuitem", { name: /Reexibir/ }).click();
+  await p.getByRole("menuitem", { name: nova }).click();
+  ok((await nomes()).includes(nova) && (await p.getByRole("button", { name: nova, exact: true }).count()) === 1, "Reexibir traz a aba de volta");
+  ok(await p.evaluate(() => window.__v.planilha.abas[window.__v.planilha.abas.length - 1] === window.__v.planilha.abas.find((a) => a.nome === document.querySelector("[data-aba][style*='600']")?.textContent)), "e mostra a aba reexibida");
+  ok(p.erros.length === 0, `sem erros no console ${p.erros.join(" | ")}`);
+  await p.close();
+}
+
+console.log("Classificação personalizada");
+{
+  const p = await abrir();
+  await clicar(p, 1, 9); // J2
+  for (const [a, b] of [["Setor", "Nome"], ["PS", "Bia"], ["PG", "Caio"], ["PS", "Ana"], ["PG", "Ana"]]) {
+    await p.keyboard.type(a);
+    await p.keyboard.press("Tab");
+    await p.keyboard.type(b);
+    await p.keyboard.press("Enter");
+    await p.keyboard.press("ArrowLeft");
+  }
+  await clicar(p, 1, 9);
+  await p.keyboard.press("Shift+ArrowRight");
+  await p.keyboard.press("Control+b"); // cabeçalho em negrito: o palpite usa isso
+  await clicar(p, 2, 9);
+  await p.getByRole("button", { name: "Dados", exact: true }).click();
+  await p.getByRole("button", { name: "Personalizada", exact: true }).click();
+  const dlg = p.getByRole("dialog", { name: "Classificação personalizada" });
+  const dbg = await p.evaluate(() => { const a = window.__v.planilha.abas[0]; return [1, 2].map((l) => [9, 10].map((c) => { const x = a.celulas.get(`${l},${c}`); return x ? x.texto + ":" + window.__v.planilha.estilos[x.estilo].negrito : "-"; })); });
+  ok(await dlg.getByLabel("Meus dados têm cabeçalho").isChecked(), `percebe o cabeçalho sozinho ${JSON.stringify(dbg)}`);
+  await dlg.getByLabel("Depois por (2)").selectOption({ label: "Nome (coluna K)" });
+  await dlg.getByRole("button", { name: "OK" }).click();
+  const k = await p.evaluate(() => [2, 3, 4, 5].map((l) => window.__v.planilha.abas[0].celulas.get(`${l},9`).texto + window.__v.planilha.abas[0].celulas.get(`${l},10`).texto));
+  ok(k.join(",") === "PGAna,PGCaio,PSAna,PSBia", `classifica por setor e depois por nome (${k})`);
+  ok(p.erros.length === 0, `sem erros no console ${p.erros.join(" | ")}`);
+  await p.close();
+}
+
 console.log("Abrir CSV");
 {
   const p = await abrir();

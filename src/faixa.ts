@@ -1,3 +1,4 @@
+import { ESTILOS_DE_TABELA } from "./tabela";
 import { v } from "./tema";
 import { FONTES_GRATUITAS } from "./fontes";
 import type { TipoGrafico } from "./model";
@@ -31,13 +32,21 @@ export interface AcoesEdicao {
   estrutura(acao: "inserirLinha" | "excluirLinha" | "inserirColuna" | "excluirColuna"): void;
   limpar(modo: "tudo" | "conteudo" | "formatos"): void;
   ordenar(crescente: boolean): void;
+  ordenarPersonalizado(): void;
   preencher(sentido: "baixo" | "direita"): void;
   autoSoma(): void;
   filtro(): void;
+  validacao(): void;
+  limparValidacao(): void;
   localizar(substituir: boolean): void;
   grafico(tipo: TipoGrafico): void;
   imagem(): void;
   condicional(tipo: TipoRapido): void;
+  tabela(acao: AcaoTabela): void;
+  comentario(): void;
+  link(): void;
+  /** Como está a tabela da célula ativa (null = a célula não está numa tabela). */
+  estadoTabela(): EstadoTabela | null;
   limparCondicional(escopo: "selecao" | "planilha"): void;
   ocultar(eixo: "linhas" | "colunas", ocultar: boolean): void;
   /** Depois de usar um controle da faixa, o teclado volta para a grade. */
@@ -117,6 +126,10 @@ export interface Faixa {
 /** Ícones (traços de 24x24, estilo contorno). */
 const ICONES: Record<string, string> = {
   funil: "M4 5h16l-6 7v6l-4 2v-8z",
+  link: "M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1",
+  nota: "M4 4h16v12H9l-5 4z M8 9h8 M8 12h5",
+  tabela: "M3 4h18v16H3zM3 9h18M3 14h18M9 9v11M15 9v11",
+  validar: "M4 4h12v4H4zM4 10h7v4H4zM4 16h7v4H4zM13 16l3 3 5-6",
   lupa: "M10.5 4a6.5 6.5 0 110 13 6.5 6.5 0 010-13z M15.5 15.5L20 20",
   imagem: "M4 5h16v14H4z M4 16l5-5 4 4 3-3 4 4 M15.5 9h.01",
   condicional: "M4 4h16v16H4z M4 9h16 M4 14h16 M10 4v16 M13 11h5 M13 16.5h3",
@@ -257,6 +270,15 @@ function grupo(...itens: HTMLElement[]): HTMLElement {
 }
 
 type ItemMenu = [string, () => void] | "-";
+
+export type AcaoTabela = { estilo: string } | "criar" | "totais" | "zebradas" | "primeira" | "ultima" | "remover";
+export interface EstadoTabela {
+  nome: string;
+  totais: boolean;
+  zebradas: boolean;
+  primeira: boolean;
+  ultima: boolean;
+}
 
 export function criarFaixa(a: AcoesFaixa): Faixa {
   const raiz = document.createElement("div");
@@ -459,7 +481,15 @@ export function criarFaixa(a: AcoesFaixa): Faixa {
       ["Barras de dados", () => ed.condicional("barras")], ["Escala de cores", () => ed.condicional("escala")], ["Conjunto de ícones", () => ed.condicional("icones")], "-",
       ["Limpar regras da seleção", () => ed.limparCondicional("selecao")], ["Limpar regras da planilha", () => ed.limparCondicional("planilha")],
     ]), { icone: "condicional", seta: true }));
-    const mOrdenar = g(botao("Classificar e filtrar", "Classificar", (e) => menu(e.currentTarget as HTMLElement, [["Classificar de A a Z", () => ed.ordenar(true)], ["Classificar de Z a A", () => ed.ordenar(false)], "-", ["Filtro (Ctrl+Shift+L)", () => ed.filtro()], ["Localizar (Ctrl+F)", () => ed.localizar(false)], ["Substituir (Ctrl+H)", () => ed.localizar(true)]]), { icone: "az", rotulo: "Classificar", grande: true, seta: true }));
+    const itensTabela = (): ItemMenu[] => {
+      const t = ed.estadoTabela();
+      const estilos: ItemMenu[] = ESTILOS_DE_TABELA.map(([nome, rotulo]) => [rotulo, () => ed.tabela({ estilo: nome })]);
+      if (!t) return estilos;
+      const marca = (x: boolean, r: string): string => `${x ? "✓ " : "    "}${r}`;
+      return [...estilos, "-", [marca(t.totais, "Linha de totais"), () => ed.tabela("totais")], [marca(t.zebradas, "Linhas em faixas"), () => ed.tabela("zebradas")], [marca(t.primeira, "Primeira coluna em negrito"), () => ed.tabela("primeira")], [marca(t.ultima, "Última coluna em negrito"), () => ed.tabela("ultima")], "-", [`Converter ${t.nome} em intervalo`, () => ed.tabela("remover")]];
+    };
+    const mTabela = g(botao("Formatar como tabela", "Formatar como tabela: cabeçalho, filtro e linhas em faixas (Ctrl+T)", (e) => menu(e.currentTarget as HTMLElement, itensTabela()), { icone: "tabela" }));
+    const mOrdenar = g(botao("Classificar e filtrar", "Classificar", (e) => menu(e.currentTarget as HTMLElement, [["Classificar de A a Z", () => ed.ordenar(true)], ["Classificar de Z a A", () => ed.ordenar(false)], ["Classificação personalizada…", () => ed.ordenarPersonalizado()], "-", ["Filtro (Ctrl+Shift+L)", () => ed.filtro()], ["Localizar (Ctrl+F)", () => ed.localizar(false)], ["Substituir (Ctrl+H)", () => ed.localizar(true)]]), { icone: "az", rotulo: "Classificar", grande: true, seta: true }));
 
     inicio = [
       grupo(colar, coluna(linha(recortar, bCopiar), linha(ctl.pincel))),
@@ -467,16 +497,21 @@ export function criarFaixa(a: AcoesFaixa): Faixa {
       grupo(coluna(linha(ctl.topo, ctl.meio, ctl.baixo, ctl.quebra), linha(ctl.esq, ctl.cen, ctl.dir, ctl.mesclar))),
       grupo(coluna(linha(ctl.formato), linha(moeda, pct, mil, maisC, menosC))),
       grupo(coluna(mInserir, mExcluir, mFormato)),
-      grupo(coluna(linha(soma, mPreencher), linha(mLimpar, mCondicional)), mOrdenar),
+      grupo(coluna(linha(soma, mPreencher, mTabela), linha(mLimpar, mCondicional)), mOrdenar),
     ];
     const grandes = (rot: string, titulo: string, ic: string, acao: () => void): HTMLButtonElement => g(botao(rot, titulo, depois(acao), { icone: ic, grande: true, rotulo: rot }));
     dados = [
+      grupo(
+        grandes("Validação", "Limita o que pode ser digitado nas células selecionadas (lista suspensa, números, datas...)", "validar", () => ed.validacao()),
+        g(botao("Remover validação", "Tira a validação das células selecionadas", depois(() => ed.limparValidacao()), { rotulo: "Remover" })),
+      ),
       grupo(grandes("Filtro", "Liga ou desliga o filtro na tabela selecionada (Ctrl+Shift+L)", "funil", () => ed.filtro()), grandes("Localizar", "Localizar e substituir (Ctrl+F / Ctrl+H)", "lupa", () => ed.localizar(true))),
-      grupo(grandes("Classificar A→Z", "Ordena as linhas da seleção pela coluna da célula ativa, do menor para o maior", "az", () => ed.ordenar(true)), grandes("Classificar Z→A", "Ordena as linhas da seleção pela coluna da célula ativa, do maior para o menor", "za", () => ed.ordenar(false))),
+      grupo(grandes("Classificar A→Z", "Ordena as linhas da seleção pela coluna da célula ativa, do menor para o maior", "az", () => ed.ordenar(true)), grandes("Classificar Z→A", "Ordena as linhas da seleção pela coluna da célula ativa, do maior para o menor", "za", () => ed.ordenar(false)), grandes("Personalizada", "Classifica por mais de uma coluna (ex.: setor e depois nome)", "az", () => ed.ordenarPersonalizado())),
       grupo(grandes("Para baixo", "Repete a primeira linha da seleção nas outras (Ctrl+D)", "preencherBaixo", () => ed.preencher("baixo")), grandes("À direita", "Repete a primeira coluna da seleção nas outras (Ctrl+R)", "direita", () => ed.preencher("direita"))),
     ];
     inserir = [
-      grupo(grandes("Imagem", "Insere uma imagem do computador na célula ativa", "imagem", () => ed.imagem())),
+      grupo(grandes("Tabela", "Transforma a seleção em tabela, com cabeçalho e filtro (Ctrl+T)", "tabela", () => ed.tabela("criar")), grandes("Imagem", "Insere uma imagem do computador na célula ativa", "imagem", () => ed.imagem())),
+      grupo(grandes("Link", "Liga a célula a um site, e-mail ou outra parte da planilha (Ctrl+K)", "link", () => ed.link()), grandes("Nota", "Escreve uma nota na célula; o triângulo vermelho mostra que ela tem nota (Shift+F2)", "nota", () => ed.comentario())),
       grupo(
         grandes("Colunas", "Gráfico de colunas com os dados selecionados", "gColuna", () => ed.grafico("coluna")),
         grandes("Barras", "Gráfico de barras com os dados selecionados", "gBarra", () => ed.grafico("barra")),

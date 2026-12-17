@@ -89,6 +89,8 @@ export interface Grafico {
 
 export interface Aba {
   nome: string;
+  /** Aba oculta: não aparece na barra de abas, mas os dados continuam (e são gravados). */
+  oculta?: "hidden" | "veryHidden" | undefined;
   linhas: number; // quantidade usada
   colunas: number;
   celulas: Map<string, Celula>; // chave "l,c" (0-based)
@@ -106,11 +108,19 @@ export interface Aba {
   imagens?: Imagem[] | undefined;
   condicionais?: RegraCondicional[] | undefined;
   filtro?: Filtro | undefined;
+  validacoes?: Validacao[] | undefined;
+  tabelas?: Tabela[] | undefined;
+  /** Notas (comentários) por célula, chave "l,c". */
+  comentarios?: Map<string, Comentario> | undefined;
+  /** Hiperlinks por célula, chave "l,c". */
+  links?: Map<string, Link> | undefined;
 }
 
 export interface Planilha {
   abas: Aba[];
   estilos: Estilo[];
+  /** Cores do tema do arquivo (12, na ordem do .xlsx: escuro 1, claro 1, escuro 2, claro 2, destaque 1 a 6...). */
+  tema?: string[] | undefined;
 }
 
 export const chave = (l: number, c: number): string => `${l},${c}`;
@@ -179,5 +189,58 @@ export interface RegraCondicional {
 /** Filtro da aba: a primeira linha do intervalo é o cabeçalho. Em cada coluna, os textos que continuam visíveis. */
 export interface Filtro {
   intervalo: Intervalo;
+  /** Filtro do cabeçalho de uma tabela (gravado dentro dela, não na aba). */
+  tabela?: string | undefined;
   colunas: Map<number, Set<string>>;
+}
+
+/** Validação de dados (lista suspensa, número inteiro, data...). Nomes de `tipo` e `operador` iguais aos do .xlsx. */
+export interface Validacao {
+  intervalos: Intervalo[];
+  tipo: "list" | "whole" | "decimal" | "date" | "time" | "textLength" | "custom" | "any";
+  /** between (padrão), notBetween, equal, notEqual, greaterThan, lessThan, greaterThanOrEqual, lessThanOrEqual. */
+  operador?: string | undefined;
+  /** Sem o "=". Na lista: `"Sim,Não"` (itens entre aspas) ou uma referência como `$A$1:$A$5`. */
+  formula1?: string | undefined;
+  formula2?: string | undefined;
+  permitirVazio: boolean;
+  /** Mostrar a seta da lista suspensa (no arquivo é o contrário: showDropDown="1" esconde). */
+  mostrarSeta: boolean;
+  mostrarErro: boolean;
+  estiloErro?: "stop" | "warning" | "information" | undefined;
+  tituloErro?: string | undefined;
+  mensagemErro?: string | undefined;
+  mostrarEntrada: boolean;
+  tituloEntrada?: string | undefined;
+  mensagemEntrada?: string | undefined;
+}
+
+/** Tabela do Excel ("Formatar como tabela"): intervalo com cabeçalho, nome, estilo e faixas. */
+export interface Tabela {
+  /** Nome usado nas fórmulas (displayName), ex.: Tabela1. */
+  nome: string;
+  intervalo: Intervalo;
+  /** Estilo do Excel, ex.: TableStyleMedium2; null = sem estilo. */
+  estilo: string | null;
+  cabecalho: boolean;
+  totais: boolean;
+  linhasZebradas: boolean;
+  colunasZebradas: boolean;
+  primeiraColuna: boolean;
+  ultimaColuna: boolean;
+  /** Na linha de totais: função (sum, average...) ou rótulo, por coluna. */
+  totaisColunas?: Array<{ funcao?: string | undefined; rotulo?: string | undefined }> | undefined;
+}
+
+/** Nota presa a uma célula (o "comentário" clássico do Excel). */
+export interface Comentario {
+  autor: string;
+  texto: string;
+}
+
+/** Hiperlink: endereço externo (https, mailto) ou lugar da própria planilha ("Aba!A1"). */
+export interface Link {
+  url?: string | undefined;
+  local?: string | undefined;
+  dica?: string | undefined;
 }

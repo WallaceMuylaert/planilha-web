@@ -81,7 +81,8 @@ describe("XLS (Excel 97-2003)", () => {
       const bytes = ole(workbookDeTeste(), mini);
       expect(detectarFormato(bytes, "x.xls")).toBe("xls");
       const p = lerArquivo(bytes, { nome: "dados.xls" });
-      expect(p.abas.map((a) => a.nome)).toEqual(["Dados"]);
+      // a aba oculta é mantida (antes era descartada e sumia ao salvar)
+      expect(p.abas.map((a) => [a.nome, a.oculta])).toEqual([["Dados", undefined], ["Oculta", "hidden"]]);
       const a = p.abas[0]!;
       expect(txt(a, 0, 0)).toBe("Nome");
       expect(txt(a, 1, 0)).toBe("Ação");
@@ -149,7 +150,7 @@ describe("ODS", () => {
   it("lê valores, formatos, estilos, mesclagem, tamanhos e painéis", () => {
     expect(detectarFormato(ods, "x.ods")).toBe("ods");
     const p = lerArquivo(ods);
-    expect(p.abas.map((a) => a.nome)).toEqual(["Folha 1", "Outra"]);
+    expect(p.abas.map((a) => [a.nome, a.oculta])).toEqual([["Folha 1", undefined], ["Escondida", "hidden"], ["Outra", undefined]]);
     const a = p.abas[0]!;
     expect(txt(a, 0, 0)).toBe("Título & meio  fim");
     expect(est(p, a, 0, 0)).toMatchObject({ negrito: true, cor: "#FF0000", fundo: "#FFFF00", tamanho: 14, fonte: "Liberation Sans", alinhamentoH: "center", quebra: true });
@@ -168,7 +169,7 @@ describe("ODS", () => {
     expect(a.largurasColunas.get(0)).toBe(113);
     expect(a.alturasLinhas.get(0)).toBe(38);
     expect([a.congelarLinhas, a.congelarColunas]).toEqual([1, 1]);
-    expect(cel(p.abas[1]!, 0, 0)?.formula).toBe("'Folha 1'!A2");
+    expect(cel(p.abas[2]!, 0, 0)?.formula).toBe("'Folha 1'!A2");
   });
   it("converte fórmulas OpenFormula sem mexer em texto entre aspas", () => {
     expect(formulaDeOds('of:=IF([.A1]>0;"a;b";[$Plan2.B1:.C3])')).toBe('IF(A1>0,"a;b",Plan2!B1:C3)');
@@ -200,7 +201,7 @@ describe("HTML e XML 2003", () => {
 <WorksheetOptions xmlns="urn:schemas-microsoft-com:office:excel"><FreezePanes/><SplitHorizontal>1</SplitHorizontal></WorksheetOptions></Worksheet>
 <Worksheet ss:Name="Esconde"><Table/><WorksheetOptions xmlns="urn:schemas-microsoft-com:office:excel"><Visible>SheetHidden</Visible></WorksheetOptions></Worksheet></Workbook>`;
     const p = lerArquivo(strToU8(xml), { nome: "x.xml" });
-    expect(p.abas.map((a) => a.nome)).toEqual(["Plan1"]);
+    expect(p.abas.map((a) => [a.nome, a.oculta])).toEqual([["Plan1", undefined], ["Esconde", "hidden"]]);
     const a = p.abas[0]!;
     expect(est(p, a, 0, 0)).toMatchObject({ negrito: true, cor: "#FF0000", fundo: "#FFFF00" });
     expect(a.mesclagens).toEqual([{ l1: 0, c1: 0, l2: 0, c2: 1 }]);

@@ -53,5 +53,5 @@ export function deslocarFiltro(f: Filtro, eixo: "l" | "c", em: number, n: number
     else if (modo === "inserir") colunas.set(c >= em ? c + n : c, v);
     else if (c < em || c >= em + n) colunas.set(c < em ? c : c - n, v);
   }
-  return { intervalo, colunas };
+  return { ...f, intervalo, colunas };
 }

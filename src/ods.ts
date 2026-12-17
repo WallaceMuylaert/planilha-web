@@ -258,8 +258,8 @@ export function lerOds(bytes: Uint8Array, opcoes: OpcoesOds = {}): Planilha {
   for (const t of corpo.matchAll(/<table:table(\s[^>]*?)?>([\s\S]*?)<\/table:table>/g)) {
     const ta = { attrs: t[1] ?? "", miolo: "" };
     const nome = attr(ta, "name") ?? "Planilha";
-    if (ocultaDaTabela.has(attr(ta, "style-name") ?? "\0")) continue;
     const aba = b.aba(nome.slice(0, 31));
+    if (ocultaDaTabela.has(attr(ta, "style-name") ?? "\0")) aba.oculta = "hidden";
     const fz = congelar.get(nome);
     if (fz) {
       aba.congelarLinhas = fz.linhas;

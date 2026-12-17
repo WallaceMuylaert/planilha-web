@@ -9,8 +9,8 @@ describe("lerXlsx", () => {
   const p = lerXlsx(xlsxDeTeste());
   const aba = p.abas[0]!;
 
-  it("lê só as abas visíveis", () => {
-    expect(p.abas.map((a) => a.nome)).toEqual(["Vendas"]);
+  it("lê as abas ocultas marcadas como ocultas (para não perdê-las ao salvar)", () => {
+    expect(p.abas.map((a) => [a.nome, a.oculta])).toEqual([["Vendas", undefined], ["Oculta", "hidden"]]);
   });
   it("lê textos (inclusive em trechos) e formata números e datas", () => {
     expect(aba.celulas.get(chave(0, 0))?.texto).toBe("Região");

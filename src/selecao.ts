@@ -98,6 +98,24 @@ export function regiaoAtual(aba: Aba, p: Posicao): Intervalo {
 }
 
 /** Se a primeira linha parece título (texto sobre uma coluna de números), devolve o intervalo sem ela. */
+/**
+ * A 1ª linha do intervalo parece cabeçalho? (palpite parecido com o do Excel): em alguma coluna, texto em cima
+ * e número embaixo; ou a 1ª linha em negrito e a 2ª não.
+ */
+export function pareceCabecalho(aba: Aba, i: Intervalo, negrito: (estilo: number) => boolean): boolean {
+  if (i.l2 <= i.l1) return false;
+  let negritoEmCima = true;
+  let negritoEmbaixo = false;
+  for (let c = i.c1; c <= i.c2; c++) {
+    const a = aba.celulas.get(`${i.l1},${c}`);
+    const b = aba.celulas.get(`${i.l1 + 1},${c}`);
+    if (typeof a?.valor === "string" && typeof b?.valor === "number") return true;
+    if (a && !negrito(a.estilo)) negritoEmCima = false;
+    if (b && negrito(b.estilo)) negritoEmbaixo = true;
+  }
+  return negritoEmCima && !negritoEmbaixo && [...Array(i.c2 - i.c1 + 1).keys()].some((k) => aba.celulas.has(`${i.l1},${i.c1 + k}`));
+}
+
 export function semCabecalho(aba: Aba, i: Intervalo, col: number): Intervalo {
   if (i.l2 <= i.l1) return i;
   const a = aba.celulas.get(`${i.l1},${col}`)?.valor;

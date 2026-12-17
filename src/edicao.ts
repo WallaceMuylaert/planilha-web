@@ -1,5 +1,5 @@
 import { deslocarFiltro } from "./filtro";
-import { chave, type Aba, type Borda, type Celula, type Estilo, type Intervalo, type Flutuante, type RegraCondicional, type Filtro, type Planilha, type Valor } from "./model";
+import { chave, type Aba, type Borda, type Celula, type Estilo, type Intervalo, type Flutuante, type RegraCondicional, type Validacao, type Tabela, type Comentario, type Link, type Filtro, type Planilha, type Valor } from "./model";
 import { formatarValor, PT_BR, type Regiao } from "./numfmt";
 import { serialDeData } from "./datas";
 import { indiceParaColuna } from "./xlsx";
@@ -207,6 +207,18 @@ const rank = (x: Valor | undefined): number => (vazioV(x) ? 3 : typeof x === "nu
 
 /** Ordena as linhas do intervalo pela coluna `col`. Números, depois texto, depois lógicos; vazias sempre por último (como o Excel). */
 export function mudancasOrdenar(aba: Aba, i: Intervalo, col: number, crescente: boolean): Mudanca[] {
+  return mudancasOrdenarPor(aba, i, [{ c: col, crescente }]);
+}
+
+/** Um critério da classificação: coluna (índice da planilha) e sentido. */
+export interface NivelOrdem {
+  c: number;
+  crescente: boolean;
+}
+
+/** Classifica as linhas do intervalo por vários critérios (o 2º desempata o 1º, e assim por diante). Vazias vão para o fim. */
+export function mudancasOrdenarPor(aba: Aba, i: Intervalo, niveis: NivelOrdem[]): Mudanca[] {
+  if (!niveis.length) return [];
   if (aba.mesclagens.some((m) => m.l1 <= i.l2 && m.l2 >= i.l1 && m.c1 <= i.c2 && m.c2 >= i.c1)) return [];
   const linhas: Array<{ de: number; cels: Array<Celula | undefined> }> = [];
   for (let l = i.l1; l <= i.l2; l++) {
@@ -214,18 +226,24 @@ export function mudancasOrdenar(aba: Aba, i: Intervalo, col: number, crescente: 
     for (let c = i.c1; c <= i.c2; c++) cels.push(aba.celulas.get(chave(l, c)));
     linhas.push({ de: l, cels });
   }
-  const k = col - i.c1;
-  const ordenadas = [...linhas].sort((a, b) => {
+  const comparar = (a: (typeof linhas)[number], b: (typeof linhas)[number], k: number, crescente: boolean): number => {
     const va = a.cels[k]?.valor;
     const vb = b.cels[k]?.valor;
     const ra = rank(va);
     const rb = rank(vb);
-    if (ra === 3 || rb === 3) return ra === rb ? a.de - b.de : ra === 3 ? 1 : -1;
+    if (ra === 3 || rb === 3) return ra === rb ? 0 : ra === 3 ? 1 : -1;
     let r: number;
     if (ra !== rb) r = ra - rb;
     else if (typeof va === "string" && typeof vb === "string") r = va.localeCompare(vb, "pt-BR", { sensitivity: "base", numeric: true });
     else r = Number(va) - Number(vb);
-    return (crescente ? r : -r) || a.de - b.de;
+    return crescente ? r : -r;
+  };
+  const ordenadas = [...linhas].sort((a, b) => {
+    for (const n of niveis) {
+      const r = comparar(a, b, n.c - i.c1, n.crescente);
+      if (r) return r;
+    }
+    return a.de - b.de;
   });
   const m: Mudanca[] = [];
   ordenadas.forEach((o, n) => {
@@ -364,6 +382,10 @@ interface FotoAba {
   linhas: number;
   colunas: number;
   condicionais: RegraCondicional[];
+  validacoes: Validacao[];
+  tabelas: Tabela[];
+  comentarios: Map<string, Comentario> | undefined;
+  links: Map<string, Link> | undefined;
   filtro: Filtro | undefined;
   objetos: Array<[Flutuante, { l: number; c: number }]>;
 }
@@ -374,6 +396,10 @@ function foto(a: Aba): FotoAba {
     mesclagens: a.mesclagens.map((m) => ({ ...m })), ocultaLinhas: new Set(a.ocultaLinhas), ocultaColunas: new Set(a.ocultaColunas),
     congelarLinhas: a.congelarLinhas, congelarColunas: a.congelarColunas, linhas: a.linhas, colunas: a.colunas,
     condicionais: [...(a.condicionais ?? [])],
+    validacoes: [...(a.validacoes ?? [])],
+    tabelas: [...(a.tabelas ?? [])],
+    comentarios: a.comentarios ? new Map(a.comentarios) : undefined,
+    links: a.links ? new Map(a.links) : undefined,
     filtro: a.filtro,
     objetos: [...(a.graficos ?? []), ...(a.imagens ?? [])].map((o) => [o, { l: o.l, c: o.c }]),
   };
@@ -391,6 +417,10 @@ function restaurar(a: Aba, f: FotoAba): void {
   a.linhas = f.linhas;
   a.colunas = f.colunas;
   if (a.condicionais || f.condicionais.length) a.condicionais = [...f.condicionais];
+  if (a.validacoes || f.validacoes.length) a.validacoes = [...f.validacoes];
+  if (a.tabelas || f.tabelas.length) a.tabelas = [...f.tabelas];
+  if (a.comentarios || f.comentarios) a.comentarios = f.comentarios ? new Map(f.comentarios) : undefined;
+  if (a.links || f.links) a.links = f.links ? new Map(f.links) : undefined;
   for (const [o, p] of f.objetos) Object.assign(o, p);
   if (a.filtro || f.filtro) a.filtro = f.filtro;
 }
@@ -452,6 +482,19 @@ function deslocar(aba: Aba, eixo: "l" | "c", em: number, n: number, modo: "inser
     novas.set(eixo === "l" ? chave(i, c) : chave(l, i), cel);
   }
   aba.celulas = novas;
+  // notas e links andam com a célula
+  const remapCelulas = <T,>(m: Map<string, T> | undefined): Map<string, T> | undefined => {
+    if (!m) return m;
+    const r = new Map<string, T>();
+    for (const [k, x] of m) {
+      const [l, c] = k.split(",").map(Number) as [number, number];
+      const i = mapa(eixo === "l" ? l : c);
+      if (i >= 0) r.set(eixo === "l" ? chave(i, c) : chave(l, i), x);
+    }
+    return r.size ? r : undefined;
+  };
+  aba.comentarios = remapCelulas(aba.comentarios);
+  aba.links = remapCelulas(aba.links);
   const remapMapa = (m: Map<number, number>): Map<number, number> => {
     const r = new Map<number, number>();
     for (const [i, v] of m) {
@@ -502,6 +545,40 @@ function deslocar(aba: Aba, eixo: "l" | "c", em: number, n: number, modo: "inser
       if (!intervalos.length) return [];
       const formulas = r.formulas?.map((f) => deslocarReferencias(f, aba.nome, aba.nome, eixo, em, n, modo));
       return [{ ...r, intervalos, ...(formulas ? { formulas } : {}) }];
+    });
+  }
+  if (aba.tabelas) {
+    aba.tabelas = aba.tabelas.flatMap((t) => {
+      const i = t.intervalo;
+      const ini = i[a1];
+      const fim = i[a2];
+      const ni = modo === "inserir" ? (ini >= em ? ini + n : ini) : ini < em ? ini : ini >= em + n ? ini - n : em;
+      const nf = modo === "inserir" ? (fim >= em ? fim + n : fim) : fim < em ? fim : fim >= em + n ? fim - n : em - 1;
+      // sem o cabeçalho ou sem corpo, a tabela deixa de existir (as células ficam)
+      if (nf < ni || (eixo === "l" && t.cabecalho && modo === "excluir" && i.l1 >= em && i.l1 < em + n)) return [];
+      const novo = { ...i, [a1]: ni, [a2]: nf };
+      let totaisColunas = t.totaisColunas;
+      if (eixo === "c" && totaisColunas) {
+        const lista = [...totaisColunas];
+        if (modo === "inserir" && em > i.c1 && em <= i.c2) lista.splice(em - i.c1, 0, ...Array.from({ length: n }, () => ({})));
+        if (modo === "excluir") lista.splice(Math.max(0, em - i.c1), Math.max(0, Math.min(em + n, i.c2 + 1) - Math.max(em, i.c1)));
+        totaisColunas = lista;
+      }
+      return [{ ...t, intervalo: novo, ...(totaisColunas ? { totaisColunas } : {}) }];
+    });
+  }
+  if (aba.validacoes) {
+    const mover = (i: Intervalo): Intervalo | null => {
+      const ini = i[a1];
+      const fim = i[a2];
+      const ni = modo === "inserir" ? (ini >= em ? ini + n : ini) : ini < em ? ini : ini >= em + n ? ini - n : em;
+      const nf = modo === "inserir" ? (fim >= em ? fim + n : fim) : fim < em ? fim : fim >= em + n ? fim - n : em - 1;
+      return nf < ni ? null : { ...i, [a1]: ni, [a2]: nf };
+    };
+    const ref = (f: string | undefined): string | undefined => (f === undefined || /^"/.test(f) ? f : deslocarReferencias(f, aba.nome, aba.nome, eixo, em, n, modo));
+    aba.validacoes = aba.validacoes.flatMap((v) => {
+      const intervalos = v.intervalos.map(mover).filter((x): x is Intervalo => x !== null);
+      return intervalos.length ? [{ ...v, intervalos, formula1: ref(v.formula1), formula2: ref(v.formula2) }] : [];
     });
   }
   if (aba.filtro) aba.filtro = deslocarFiltro(aba.filtro, eixo, em, n, modo);

@@ -1,7 +1,10 @@
 import { strFromU8, unzipSync } from "fflate";
 import { ancoraDePosicao, posicaoAbsoluta } from "./grafico";
 import { lerCondicionais, lerDxfs } from "./condicionalXlsx";
-import { lerDesenhosDaAba } from "./leitorGraficos";
+import { lerValidacoes } from "./validacao";
+import { caminhoDasRelacoes, lerDesenhosDaAba, relacoes } from "./leitorGraficos";
+import { lerTabela } from "./tabela";
+import { lerComentarios, lerLinks } from "./notas";
 import { lerTema, resolverCor, type CorXml } from "./cores";
 import { chave, type Aba, type Borda, type Celula, type Estilo, type Flutuante, type Planilha, type Valor } from "./model";
 import { FORMATOS_EMBUTIDOS, PT_BR, formatarValor, type Regiao } from "./numfmt";
@@ -209,7 +212,7 @@ function lerAba(nome: string, xml: string, compartilhadas: string[], estilos: Es
 export function lerXlsx(bytes: Uint8Array, opcoes: OpcoesLeitura = {}): Planilha {
   const regiao = opcoes.regiao ?? PT_BR;
   const maxCelulas = opcoes.maxCelulas ?? 500_000;
-  const zip = unzipSync(bytes, { filter: (f) => /^xl\/(workbook\.xml|_rels\/workbook\.xml\.rels|sharedStrings\.xml|styles\.xml|theme\/theme1\.xml|worksheets\/[^/]+\.xml|worksheets\/_rels\/[^/]+\.rels|drawings\/[^/]+\.xml|drawings\/_rels\/[^/]+\.rels|charts\/chart[^/]*\.xml|media\/[^/]+)$/.test(f.name) });
+  const zip = unzipSync(bytes, { filter: (f) => /^xl\/(workbook\.xml|_rels\/workbook\.xml\.rels|sharedStrings\.xml|styles\.xml|theme\/theme1\.xml|worksheets\/[^/]+\.xml|worksheets\/_rels\/[^/]+\.rels|drawings\/[^/]+\.xml|drawings\/_rels\/[^/]+\.rels|charts\/chart[^/]*\.xml|tables\/[^/]+\.xml|comments[^/]*\.xml|comments\/[^/]+\.xml|media\/[^/]+)$/.test(f.name) });
   const ler = (p: string): string | null => (zip[p] ? strFromU8(zip[p]!) : null);
   const workbook = ler("xl/workbook.xml");
   if (!workbook) throw new Error("Arquivo .xlsx inválido: falta xl/workbook.xml.");
@@ -226,11 +229,12 @@ export function lerXlsx(bytes: Uint8Array, opcoes: OpcoesLeitura = {}): Planilha
 
   const abas: Aba[] = [];
   for (const s of els(workbook, "sheet")) {
-    if (attr(s, "state") === "hidden" || attr(s, "state") === "veryHidden") continue;
     const alvo = rels.get(attr(s, "id") ?? "");
     const xml = alvo ? ler(`xl/${alvo}`) : null;
     if (xml === null) continue;
     const aba = lerAba(attr(s, "name") ?? "Planilha", xml, compartilhadas, estilos, regiao, maxCelulas);
+    const estado = attr(s, "state");
+    if (estado === "hidden" || estado === "veryHidden") aba.oculta = estado;
     try {
       const d = lerDesenhosDaAba(`xl/${alvo}`, ler, (c) => zip[c] ?? null);
       if (d.graficos.length) aba.graficos = d.graficos.map((g) => resolverTamanho(aba, g));
@@ -245,6 +249,13 @@ export function lerXlsx(bytes: Uint8Array, opcoes: OpcoesLeitura = {}): Planilha
       return { l1: x.l, c1: x.c, l2: y.l, c2: y.c };
     });
     if (regras.length) aba.condicionais = regras;
+    const validacoes = lerValidacoes(xml, (ref) => {
+      const [a, b = a] = ref.split(":") as [string, string?];
+      const x = lerReferencia(a);
+      const y = lerReferencia(b);
+      return { l1: x.l, c1: x.c, l2: y.l, c2: y.c };
+    });
+    if (validacoes.length) aba.validacoes = validacoes;
     const auto = primeiro(xml, "autoFilter");
     const refFiltro = attr(auto, "ref");
     if (auto && refFiltro) {
@@ -262,9 +273,68 @@ export function lerXlsx(bytes: Uint8Array, opcoes: OpcoesLeitura = {}): Planilha
       }
       aba.filtro = { intervalo: { l1: x.l, c1: x.c, l2: y.l, c2: y.c }, colunas };
     }
+    try {
+      lerNotasELinks(aba, `xl/${alvo}`, xml, ler);
+    } catch {
+      // nota ou link mal formado não impede abrir
+    }
+    try {
+      lerTabelasDaAba(aba, `xl/${alvo}`, xml, ler);
+    } catch {
+      // tabela mal formada: as células continuam lá, só sem o estilo de tabela
+    }
     abas.push(aba);
   }
-  return { abas, estilos };
+  return { abas, estilos, tema };
+}
+
+function lerNotasELinks(aba: Aba, caminho: string, xml: string, ler: (p: string) => string | null): void {
+  const temLinks = /<(?:\w+:)?hyperlinks[\s>]/.test(xml);
+  const relsXml = ler(caminhoDasRelacoes(caminho));
+  if (!relsXml && !temLinks) return;
+  const intervalo = (r: string) => {
+    const [a, b = a] = r.split(":") as [string, string?];
+    const x = lerReferencia(a);
+    const y = lerReferencia(b);
+    return { l1: x.l, c1: x.c, l2: y.l, c2: y.c };
+  };
+  if (temLinks) {
+    // link externo: o destino é o endereço como está (não é caminho dentro do arquivo)
+    const brutos = new Map(els(relsXml ?? "", "Relationship").map((r) => [attr(r, "Id") ?? "", attr(r, "Target") ?? ""] as const));
+    const links = lerLinks(xml, (id) => brutos.get(id) ?? null, intervalo);
+    if (links.size) aba.links = links;
+  }
+  for (const r of relacoes(relsXml, caminho).values()) {
+    if (!r.tipo.endsWith("/comments")) continue;
+    const c = ler(r.alvo);
+    if (!c) continue;
+    const m = lerComentarios(c, (ref) => lerReferencia(ref));
+    if (m.size) aba.comentarios = m;
+  }
+}
+
+function lerTabelasDaAba(aba: Aba, caminho: string, xml: string, ler: (p: string) => string | null): void {
+  const partes = els(primeiro(xml, "tableParts")?.miolo ?? "", "tablePart");
+  if (!partes.length) return;
+  const rels = relacoes(ler(caminhoDasRelacoes(caminho)), caminho);
+  const intervalo = (ref: string) => {
+    const [a, b = a] = ref.split(":") as [string, string?];
+    const x = lerReferencia(a);
+    const y = lerReferencia(b);
+    return { l1: x.l, c1: x.c, l2: y.l, c2: y.c };
+  };
+  for (const parte of partes) {
+    const alvo = rels.get(attr(parte, "id") ?? "")?.alvo;
+    const lida = alvo ? lerTabela(ler(alvo) ?? "", intervalo) : null;
+    if (!lida) continue;
+    (aba.tabelas ??= []).push(lida.tabela);
+    // o ▼ do cabeçalho da tabela vira o filtro da aba (se a aba não tiver outro)
+    if (lida.filtro && !aba.filtro) {
+      const t = lida.tabela;
+      const colunas = new Map([...lida.filtro].map(([c, v]) => [t.intervalo.c1 + c, v] as const));
+      aba.filtro = { intervalo: { ...t.intervalo, l2: t.totais ? t.intervalo.l2 - 1 : t.intervalo.l2 }, colunas, tabela: t.nome };
+    }
+  }
 }
 
 /** Âncora de duas células: o tamanho é a distância entre o canto inicial e o final. */

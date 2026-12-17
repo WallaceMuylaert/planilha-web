@@ -139,8 +139,8 @@ export function lerXml2003(texto: string, opcoes: { regiao?: Regiao; maxCelulas?
   let total = 0;
   const max = opcoes.maxCelulas ?? 500_000;
   for (const ws of els(texto, "Worksheet")) {
-    if (/<(?:\w+:)?Visible>SheetHidden/.test(ws.miolo)) continue;
     const aba = b.aba((attr(ws, "Name") ?? "Planilha").slice(0, 31));
+    if (/<(?:\w+:)?Visible>Sheet(Very)?Hidden/.test(ws.miolo)) aba.oculta = /SheetVeryHidden/.test(ws.miolo) ? "veryHidden" : "hidden";
     const tabela = primeiro(ws.miolo, "Table");
     if (!tabela) continue;
     if (attr(tabela, "DefaultColumnWidth")) aba.larguraPadrao = Math.round(Number(attr(tabela, "DefaultColumnWidth")) * (96 / 72));

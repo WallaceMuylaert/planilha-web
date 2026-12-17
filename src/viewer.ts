@@ -1,23 +1,26 @@
-import { chave, type Aba, type Celula, type Estilo, type Flutuante, type Grafico, type Imagem, type RegraCondicional, type Intervalo, type TipoGrafico, type Planilha } from "./model";
-import { mudancaRemover, mudancasAutoSoma, mudancasLimparFormato, Historico, alternarEstilo, celulasDoIntervalo, comandoCelulas, desmesclar, estiloDerivado, excluirColunas, excluirLinhas, inserirColunas, inserirLinhas, mesclar, mudancaEstilo, mudancaLimpar, mudancaTexto, mudancasBordas, mudancasOrdenar, mudancasPreencher, ocultarReexibir, type AjusteEstilo, type Comando, type Mudanca } from "./edicao";
+import { chave, type Aba, type Celula, type Estilo, type Flutuante, type Grafico, type Imagem, type RegraCondicional, type Intervalo, type Validacao, type Tabela, type EstiloCondicional, type Comentario, type Link, type TipoGrafico, type Planilha } from "./model";
+import { interpretar, mudancasOrdenarPor, type NivelOrdem, mudancaRemover, mudancasAutoSoma, mudancasLimparFormato, Historico, alternarEstilo, celulasDoIntervalo, comandoCelulas, desmesclar, estiloDerivado, excluirColunas, excluirLinhas, inserirColunas, inserirLinhas, mesclar, mudancaEstilo, mudancaLimpar, mudancaTexto, mudancasBordas, mudancasOrdenar, mudancasPreencher, ocultarReexibir, type AjusteEstilo, type Comando, type Mudanca } from "./edicao";
 import { escreverXlsx } from "./escrever";
-import { formulaParaTela, recalcular } from "./formulas";
+import { formulaDeTela, formulaParaTela, recalcular } from "./formulas";
 import { deTSV, paraTSV } from "./colar";
-import { expandirMesclagens, intervaloEntre, moverSeta, regiaoAtual, semCabecalho, type Posicao, type Tecla } from "./selecao";
+import { pareceCabecalho, expandirMesclagens, intervaloEntre, moverSeta, regiaoAtual, semCabecalho, type Posicao, type Tecla } from "./selecao";
 import { carregarFonte, fontesDoComputador, permissaoDeFontesConcedida, pilhaDeFonte, podeLerFontesDoComputador } from "./fontes";
-import { abaVazia, comandoExcluirAba, comandoNovaAba, comandoRenomearAba, erroDoNome, nomeLivre } from "./abas";
+import { abasVisiveis, comandoOcultarAba, abaVazia, comandoExcluirAba, comandoNovaAba, comandoRenomearAba, erroDoNome, nomeLivre } from "./abas";
 import { areaDaAlca, mudancasAutoPreencher, type Sentido } from "./autopreencher";
 import { aplicarFiltro, mostrarTudo, valoresDaColuna } from "./filtro";
 import { localizar, mudancasSubstituir, type OpcoesBusca, type Posicionada } from "./localizar";
 import { formatoDeGravacao, lerArquivo } from "./arquivo";
 import { escreverCsv } from "./csv";
+import { destinoLocal, urlSegura } from "./notas";
+import { efeitoDaTabela, nomeDeTabelaLivre, tabelaEm } from "./tabela";
+import { mensagemDeErro, opcoesDaLista, validacaoDaCelula, valorValido } from "./validacao";
 import { criarAvaliador, type Avaliador, type Efeito } from "./condicional";
 import { PERGUNTAS, regraRapida, type TipoRapido } from "./regrasRapidas";
 import { ancoraDePosicao, dadosDoGrafico, desenharGrafico, graficoDaSelecao, posicaoAbsoluta } from "./grafico";
 import { PT_BR, ajustarCasasDecimais, formatarValor, formatoEhData } from "./numfmt";
 import { criarCarregando, type Carregando, type OpcoesCarregando } from "./carregando";
 import { copiarTexto } from "./clipboard";
-import { criarFaixa, TAMANHOS_DA_FAIXA, type AcoesEdicao, type EstadoEdicao, type Faixa } from "./faixa";
+import { criarFaixa, TAMANHOS_DA_FAIXA, type AcaoTabela, type EstadoTabela, type AcoesEdicao, type EstadoEdicao, type Faixa } from "./faixa";
 import { aplicarVariaveis, corContraste, legivelNoFundo, resolverTema, TEMAS, v, type NomeTema, type OpcaoTema, type Tema } from "./tema";
 import { quebrarTexto, textoDeNumero } from "./texto";
 import { limitarZoom, proximoZoom } from "./zoom";
@@ -45,6 +48,10 @@ export interface OpcoesVisualizador extends OpcoesLeitura {
   aoSalvar?: (bytes: Uint8Array, nome: string) => void;
   /** Nome do arquivo ao baixar. Padrão: "planilha.xlsx". */
   nomeDoArquivo?: string;
+  /** Nome gravado como autor das notas novas. */
+  autor?: string;
+  /** Chamado ao abrir um link externo (padrão: nova aba do navegador). Só recebe http(s), mailto e tel. */
+  aoAbrirLink?: (url: string) => void;
 }
 
 const LARG_CAB_PADRAO = 46;
@@ -142,6 +149,9 @@ export class VisualizadorPlanilha {
   #graficoSel: Flutuante | null = null;
   #avaliador: Avaliador | null = null;
   #nomeAberto: string | null = null;
+  #dica: HTMLElement | null = null;
+  #balao: HTMLElement | null = null;
+  #notaAberta: string | null = null;
   /** Arraste da alça de preenchimento: a seleção de origem e até onde vai. */
   #alca: { origem: Intervalo; destino: { sentido: Sentido; area: Intervalo } | null } | null = null;
   #menu: HTMLElement | null = null;
@@ -317,9 +327,11 @@ export class VisualizadorPlanilha {
     recalcular(p, { regiao: this.#regiao, somenteSemValor: true });
     this.#historico.limpar();
     this.#editando = null;
-    this.#abaAtual = 0;
+    // abre na primeira aba visível (as ocultas continuam no arquivo)
+    const primeira = Math.max(0, p.abas.findIndex((a) => !a.oculta));
+    this.#abaAtual = primeira;
     this.#montarAbas();
-    this.#trocarAba(0);
+    this.#trocarAba(primeira);
   }
 
   destruir(): void {
@@ -336,6 +348,7 @@ export class VisualizadorPlanilha {
     this.#barraAbas.replaceChildren();
     const editar = !!this.#opcoes.editavel;
     (this.#planilha?.abas ?? []).forEach((a, i) => {
+      if (a.oculta) return;
       const b = document.createElement("button");
       b.type = "button";
       b.textContent = a.nome;
@@ -347,7 +360,15 @@ export class VisualizadorPlanilha {
         b.addEventListener("dblclick", () => void this.renomearAba(i));
         b.addEventListener("contextmenu", (e) => {
           e.preventDefault();
-          this.#abrirMenu(e.clientX, e.clientY, [["Renomear", () => void this.renomearAba(i)], ["Excluir", () => this.excluirAba(i), (this.#planilha?.abas.length ?? 0) > 1]]);
+          const p = this.#planilha;
+          const visiveis = p ? abasVisiveis(p).length : 0;
+          const ocultas = p ? p.abas.filter((x) => x.oculta === "hidden") : [];
+          this.#abrirMenu(e.clientX, e.clientY, [
+            ["Renomear", () => void this.renomearAba(i)],
+            ["Ocultar", () => this.ocultarAba(i, true), visiveis > 1],
+            [ocultas.length ? `Reexibir… (${ocultas.length})` : "Reexibir…", () => this.#menuReexibir(e.clientX, e.clientY), ocultas.length > 0],
+            ["Excluir", () => this.excluirAba(i), visiveis > 1],
+          ]);
         });
       }
       this.#barraAbas.append(b);
@@ -402,10 +423,30 @@ export class VisualizadorPlanilha {
     return true;
   }
 
+  /** Oculta (ou reexibe) a aba `i`. A última aba visível não pode ser ocultada. */
+  ocultarAba(i: number, ocultar: boolean): void {
+    const p = this.#planilha;
+    const aba = p?.abas[i];
+    if (!p || !aba || !this.#opcoes.editavel) return;
+    const c = comandoOcultarAba(p, aba, ocultar);
+    if (!c) return;
+    this.#cancelarEdicao();
+    this.#executar(c);
+    if (!ocultar) this.#trocarAba(i);
+    this.#rolagem.focus({ preventScroll: true });
+  }
+
+  #menuReexibir(x: number, y: number): void {
+    const p = this.#planilha;
+    if (!p) return;
+    const itens = p.abas.map((a, i) => [a, i] as const).filter(([a]) => a.oculta === "hidden").map(([a, i]) => [a.nome, () => this.ocultarAba(i, false)] as [string, () => void]);
+    this.#abrirMenu(x, y, itens);
+  }
+
   excluirAba(i: number): void {
     const p = this.#planilha;
     const aba = p?.abas[i];
-    if (!p || !aba || p.abas.length < 2 || !this.#opcoes.editavel) return;
+    if (!p || !aba || aba.oculta || abasVisiveis(p).length < 2 || !this.#opcoes.editavel) return;
     this.#cancelarEdicao();
     this.#executar(comandoExcluirAba(p, aba));
     this.#rolagem.focus({ preventScroll: true });
@@ -415,8 +456,12 @@ export class VisualizadorPlanilha {
   #sincronizarAbas(mostrada: Aba | null): void {
     const abas = this.#planilha?.abas ?? [];
     this.#montarAbas();
-    const i = mostrada ? abas.indexOf(mostrada) : -1;
-    if (i < 0) this.#trocarAba(Math.max(0, Math.min(this.#abaAtual, abas.length - 1)));
+    const i = mostrada && !mostrada.oculta ? abas.indexOf(mostrada) : -1;
+    if (i < 0) {
+      // a aba mostrada sumiu ou foi ocultada: vai para a visível mais próxima
+      const perto = abas.map((a, k) => [a, k] as const).filter(([a]) => !a.oculta).sort((x, y) => Math.abs(x[1] - this.#abaAtual) - Math.abs(y[1] - this.#abaAtual))[0];
+      this.#trocarAba(perto ? perto[1] : 0);
+    }
     else {
       this.#abaAtual = i;
       this.#pintarAbas();
@@ -610,7 +655,7 @@ export class VisualizadorPlanilha {
     const colunas = new Map(f.colunas);
     if (marcados === null) colunas.delete(c);
     else colunas.set(c, new Set(marcados));
-    const novo = { intervalo: f.intervalo, colunas };
+    const novo = { ...f, colunas };
     const ocultas = new Set(aba.ocultaLinhas);
     const fazer = (): void => {
       aba.filtro = novo;
@@ -740,6 +785,706 @@ export class VisualizadorPlanilha {
     this.#posicionarFlutuante(caixa, x, y);
     this.#fecharAoClicarFora(caixa);
     aplicar.focus();
+  }
+
+  // ---- notas (comentários) e links
+
+  #linkEm(l: number, c: number): Link | null {
+    return this.#aba?.links?.get(chave(l, c)) ?? null;
+  }
+
+  /** Mostra a nota (ou o endereço do link) da célula sob o mouse. Devolve true se há link ali. */
+  #mostrarNotaSob(e: PointerEvent): boolean {
+    const aba = this.#aba;
+    const alvo = aba && (aba.comentarios?.size || aba.links?.size) ? this.#alvo(e) : null;
+    const k = alvo?.zona === "celula" ? chave(alvo.l, alvo.c) : null;
+    if (k === this.#notaAberta) return !!(k && aba?.links?.has(k));
+    this.#notaAberta = k;
+    this.#balao?.remove();
+    this.#balao = null;
+    if (!aba || !alvo || !k) return false;
+    const nota = aba.comentarios?.get(k);
+    const link = aba.links?.get(k);
+    if (!nota && !link) return false;
+    const b = document.createElement("div");
+    b.setAttribute("role", "tooltip");
+    Object.assign(b.style, { position: "fixed", zIndex: "950", maxWidth: "280px", padding: "6px 9px", borderRadius: "4px", background: nota ? "#FFFFE1" : v("faixaBg"), color: nota ? "#222" : v("botaoTexto"), border: `1px solid ${nota ? "#A0A0A0" : v("borda")}`, boxShadow: "0 3px 10px rgba(0,0,0,.2)", font: "12px system-ui, sans-serif", pointerEvents: "none", whiteSpace: "pre-wrap", overflowWrap: "anywhere" });
+    if (nota) {
+      if (nota.autor) {
+        const a = document.createElement("strong");
+        a.textContent = `${nota.autor}:`;
+        a.style.display = "block";
+        b.append(a);
+      }
+      b.append(nota.texto);
+    }
+    if (link) {
+      const t = document.createElement("div");
+      if (nota) t.style.marginTop = "6px";
+      t.textContent = `${link.dica ?? link.url ?? link.local ?? ""}\n${this.#opcoes.editavel ? "Ctrl + clique para abrir" : "Clique para abrir"}`;
+      b.append(t);
+    }
+    this.#raiz.append(b);
+    this.#balao = b;
+    this.#posicionarFlutuante(b, e.clientX + 14, e.clientY + 16);
+    return !!link;
+  }
+
+  /** Abre um link: endereço externo numa aba nova (só http, https, mailto e tel) ou a célula de destino. */
+  abrirLink(link: Link): void {
+    if (link.url) {
+      const url = urlSegura(link.url);
+      if (!url) {
+        void this.#escolher("Link bloqueado", `Este link não foi aberto porque não é um endereço da internet ou de e-mail:\n${link.url}`, ["OK"]);
+        return;
+      }
+      if (this.#opcoes.aoAbrirLink) this.#opcoes.aoAbrirLink(url);
+      else window.open(url, "_blank", "noopener,noreferrer");
+      return;
+    }
+    if (!link.local) return;
+    const p = this.#planilha;
+    const { aba, ref } = destinoLocal(link.local);
+    const i = aba === null ? this.#abaAtual : (p?.abas.findIndex((a) => a.nome.toLowerCase() === aba.toLowerCase()) ?? -1);
+    if (i < 0) return;
+    if (i !== this.#abaAtual) this.#trocarAba(i);
+    this.#irParaEndereco(ref);
+  }
+
+  /** Cria, troca ou apaga (texto vazio) a nota da célula ativa. */
+  async editarComentario(): Promise<void> {
+    const aba = this.#aba;
+    const a = this.#sel;
+    if (!aba || !a || !this.#opcoes.editavel) return;
+    const k = chave(a.l, a.c);
+    const atual = aba.comentarios?.get(k);
+    const texto = await this.#perguntar(atual ? "Nota da célula (apague o texto para excluir):" : "Nota da célula:", atual?.texto ?? "", true);
+    if (texto === null || texto === (atual?.texto ?? "")) return;
+    const novo: Comentario | null = texto.trim() ? { autor: atual?.autor ?? this.#opcoes.autor ?? "", texto } : null;
+    this.#trocarPorCelula("comentarios", k, novo, novo ? (atual ? "Editar nota" : "Nova nota") : "Excluir nota");
+  }
+
+  /** Cria, troca ou apaga (texto vazio) o link da célula ativa. Aceita endereço da internet, e-mail ou Aba!A1. */
+  async editarLink(): Promise<void> {
+    const aba = this.#aba;
+    const p = this.#planilha;
+    const a = this.#sel;
+    if (!aba || !p || !a || !this.#opcoes.editavel) return;
+    const k = chave(a.l, a.c);
+    const atual = aba.links?.get(k);
+    let texto = await this.#perguntar("Endereço do link (site, e-mail ou Aba!A1):", atual?.url ?? atual?.local ?? "");
+    while (texto !== null && texto.trim()) {
+      const t = texto.trim();
+      const local = /^(?:'[^']+'|[^!]+)!\$?[A-Za-z]{1,3}\$?\d+$/.test(t) && !/^[a-z]+:\/\//i.test(t);
+      const url = local ? null : urlSegura(t);
+      if (local || url) {
+        const link: Link = local ? { local: t } : { url: url! };
+        // como o Excel: a célula vazia recebe o endereço, e o texto fica azul e sublinhado (se não tiver cor própria)
+        const cel = aba.celulas.get(k);
+        let depois = cel?.texto ? cel : mudancaTexto(p, aba, a.l, a.c, t, this.#regiao).depois;
+        const est = p.estilos[depois?.estilo ?? 0];
+        if (depois && est?.corAutomatica) depois = { ...depois, estilo: estiloDerivado(p, depois.estilo, { cor: "#0563C1", sublinhado: true }) };
+        const mudancas: Mudanca[] = depois !== cel ? [{ aba, chave: k, antes: cel, depois }] : [];
+        this.#trocarPorCelula("links", k, link, atual ? "Editar link" : "Inserir link", mudancas.length ? comandoCelulas("", mudancas) : null);
+        return;
+      }
+      texto = await this.#perguntar("Esse endereço não pode ser usado. Escreva um site (https://…), um e-mail ou Aba!A1:", t);
+    }
+    if (texto !== null && atual) this.#trocarPorCelula("links", k, null, "Remover link");
+  }
+
+  #trocarPorCelula<K extends "comentarios" | "links">(campo: K, k: string, valor: (K extends "comentarios" ? Comentario : Link) | null, rotulo: string, celulas?: Comando | null): void {
+    const aba = this.#aba;
+    if (!aba) return;
+    const antes = aba[campo] as Map<string, unknown> | undefined;
+    const depois = new Map(antes ?? []);
+    if (valor) depois.set(k, valor);
+    else depois.delete(k);
+    const fixar = (m: Map<string, unknown> | undefined): void => {
+      (aba as unknown as Record<string, unknown>)[campo] = m && m.size ? m : undefined;
+      this.#notaAberta = null;
+      this.#balao?.remove();
+      this.#balao = null;
+      this.#agendar();
+    };
+    this.#executar({
+      rotulo,
+      fazer: () => {
+        celulas?.fazer();
+        fixar(depois);
+      },
+      desfazer: () => {
+        celulas?.desfazer();
+        fixar(antes);
+      },
+    });
+  }
+
+  // ---- tabelas ("Formatar como tabela")
+
+  #estadoTabela(): EstadoTabela | null {
+    const a = this.#sel;
+    const t = a ? tabelaEm(this.#aba ?? undefined, a.l, a.c) : null;
+    return t ? { nome: t.nome, totais: t.totais, zebradas: t.linhasZebradas, primeira: t.primeiraColuna, ultima: t.ultimaColuna } : null;
+  }
+
+  /** Cria a tabela na seleção (ou na região de dados em volta da célula), troca o estilo ou liga/desliga opções. */
+  tabela(acao: AcaoTabela): void {
+    const aba = this.#aba;
+    const p = this.#planilha;
+    const a = this.#sel;
+    if (!aba || !p || !a || !this.#opcoes.editavel) return;
+    const atual = tabelaEm(aba, a.l, a.c);
+    if (!atual) {
+      if (acao === "remover" || acao === "totais" || acao === "zebradas" || acao === "primeira" || acao === "ultima") return;
+      let r = this.#intervaloUtil();
+      if (!r) return;
+      if (r.l1 === r.l2 && r.c1 === r.c2) r = regiaoAtual(aba, { l: r.l1, c: r.c1 });
+      if (aba.tabelas?.some((t) => !(t.intervalo.l2 < r!.l1 || t.intervalo.l1 > r!.l2 || t.intervalo.c2 < r!.c1 || t.intervalo.c1 > r!.c2))) {
+        void this.#escolher("Formatar como tabela", "A seleção encosta em outra tabela. Escolha células fora dela.", ["OK"]);
+        return;
+      }
+      if (aba.mesclagens.some((m) => !(m.l2 < r!.l1 || m.l1 > r!.l2 || m.c2 < r!.c1 || m.c1 > r!.c2))) {
+        void this.#escolher("Formatar como tabela", "Tabelas não podem ter células mescladas. Desfaça a mesclagem e tente de novo.", ["OK"]);
+        return;
+      }
+      if (r.l2 === r.l1) r = { ...r, l2: r.l1 + 1 }; // só o cabeçalho: ganha uma linha de dados
+      const nova: Tabela = { nome: nomeDeTabelaLivre(p), intervalo: r, estilo: typeof acao === "object" ? acao.estilo : "TableStyleMedium2", cabecalho: true, totais: false, linhasZebradas: true, colunasZebradas: false, primeiraColuna: false, ultimaColuna: false };
+      // cabeçalho vazio ganha "Coluna1", "Coluna2"... como no Excel
+      const mudancas: Mudanca[] = [];
+      for (let c = r.c1; c <= r.c2; c++) if (!aba.celulas.get(chave(r.l1, c))?.texto) mudancas.push(mudancaTexto(p, aba, r.l1, c, `Coluna${c - r.c1 + 1}`, this.#regiao));
+      const filtroAntes = aba.filtro;
+      const ocultas = new Set(aba.ocultaLinhas);
+      const tabelasAntes = aba.tabelas;
+      const celulas = mudancas.length ? comandoCelulas("", mudancas) : null;
+      this.#executar({
+        rotulo: "Formatar como tabela",
+        fazer: () => {
+          celulas?.fazer();
+          aba.tabelas = [...(tabelasAntes ?? []), nova];
+          if (!aba.filtro) aba.filtro = { intervalo: { ...r! }, colunas: new Map(), tabela: nova.nome };
+          this.#montarGeometria(aba);
+        },
+        desfazer: () => {
+          celulas?.desfazer();
+          aba.tabelas = tabelasAntes;
+          aba.filtro = filtroAntes;
+          aba.ocultaLinhas = new Set(ocultas);
+          this.#montarGeometria(aba);
+        },
+      });
+      return;
+    }
+    if (acao === "remover") {
+      // converter em intervalo: as células ficam, mas com as cores gravadas nelas (como o Excel faz)
+      const tabelasAntes = aba.tabelas;
+      const filtroAntes = aba.filtro;
+      const ocultas = new Set(aba.ocultaLinhas);
+      const mudancas = this.#mudancasParaFixarEstilo(atual);
+      const celulas = mudancas.length ? comandoCelulas("", mudancas) : null;
+      this.#executar({
+        rotulo: "Converter em intervalo",
+        fazer: () => {
+          celulas?.fazer();
+          aba.tabelas = (tabelasAntes ?? []).filter((t) => t !== atual);
+          if (!aba.tabelas.length) aba.tabelas = undefined;
+          if (aba.filtro?.tabela === atual.nome) {
+            mostrarTudo(aba, aba.filtro);
+            aba.filtro = undefined;
+          }
+          this.#montarGeometria(aba);
+        },
+        desfazer: () => {
+          celulas?.desfazer();
+          aba.tabelas = tabelasAntes;
+          aba.filtro = filtroAntes;
+          aba.ocultaLinhas = new Set(ocultas);
+          this.#montarGeometria(aba);
+        },
+      });
+      return;
+    }
+    if (acao === "totais") {
+      this.#alternarTotais(atual);
+      return;
+    }
+    const nova: Tabela = { ...atual };
+    if (typeof acao === "object") nova.estilo = acao.estilo;
+    else if (acao === "zebradas") nova.linhasZebradas = !atual.linhasZebradas;
+    else if (acao === "primeira") nova.primeiraColuna = !atual.primeiraColuna;
+    else if (acao === "ultima") nova.ultimaColuna = !atual.ultimaColuna;
+    else return;
+    this.#trocarTabela(atual, nova, typeof acao === "object" ? "Estilo da tabela" : "Opções da tabela");
+  }
+
+  #trocarTabela(antes: Tabela, depois: Tabela, rotulo: string, celulas?: Comando | null): void {
+    const aba = this.#aba;
+    if (!aba) return;
+    const lista = aba.tabelas ?? [];
+    this.#executar({
+      rotulo,
+      fazer: () => {
+        celulas?.fazer();
+        aba.tabelas = lista.map((t) => (t === antes ? depois : t));
+        this.#montarGeometria(aba);
+      },
+      desfazer: () => {
+        celulas?.desfazer();
+        aba.tabelas = lista;
+        this.#montarGeometria(aba);
+      },
+    });
+  }
+
+  /** Liga a linha de totais (uma linha a mais, com "Total" e a soma da última coluna) ou desliga (apaga essa linha). */
+  #alternarTotais(t: Tabela): void {
+    const aba = this.#aba;
+    const p = this.#planilha;
+    if (!aba || !p) return;
+    const i = t.intervalo;
+    if (t.totais) {
+      const mudancas: Mudanca[] = [];
+      for (let c = i.c1; c <= i.c2; c++) if (aba.celulas.has(chave(i.l2, c))) mudancas.push(mudancaRemover(aba, i.l2, c));
+      this.#trocarTabela(t, { ...t, totais: false, intervalo: { ...i, l2: i.l2 - 1 }, totaisColunas: undefined }, "Tirar linha de totais", mudancas.length ? comandoCelulas("", mudancas) : null);
+      return;
+    }
+    const l = i.l2 + 1;
+    for (let c = i.c1; c <= i.c2; c++) {
+      if (aba.celulas.get(chave(l, c))?.texto) {
+        void this.#escolher("Linha de totais", "A linha logo abaixo da tabela tem dados. Libere essa linha e tente de novo.", ["OK"]);
+        return;
+      }
+    }
+    const ini = t.cabecalho ? i.l1 + 1 : i.l1;
+    const col = indiceParaColuna(i.c2);
+    const mudancas = [mudancaTexto(p, aba, l, i.c1, "Total", this.#regiao)];
+    if (i.c2 > i.c1) mudancas.push(mudancaTexto(p, aba, l, i.c2, `=SUBTOTAL(109;${col}${ini + 1}:${col}${i.l2 + 1})`, this.#regiao));
+    const totaisColunas = Array.from({ length: i.c2 - i.c1 + 1 }, (_, k) => (k === 0 ? { rotulo: "Total" } : {}));
+    this.#trocarTabela(t, { ...t, totais: true, intervalo: { ...i, l2: l }, totaisColunas }, "Linha de totais", comandoCelulas("", mudancas));
+  }
+
+  /** Grava nas células as cores que vinham da tabela, para não sumirem ao converter em intervalo. */
+  #mudancasParaFixarEstilo(t: Tabela): Mudanca[] {
+    const aba = this.#aba;
+    const p = this.#planilha;
+    if (!aba || !p) return [];
+    const mudancas: Mudanca[] = [];
+    const i = t.intervalo;
+    for (let l = i.l1; l <= i.l2; l++) {
+      for (let c = i.c1; c <= i.c2; c++) {
+        const e = efeitoDaTabela(t, l, c, p.tema);
+        if (!e) continue;
+        const cel = aba.celulas.get(chave(l, c));
+        const est = p.estilos[cel?.estilo ?? 0]!;
+        const ajuste: AjusteEstilo = {};
+        if (e.fundo && !est.fundo) ajuste.fundo = e.fundo;
+        if (e.cor && est.corAutomatica) ajuste.cor = e.cor;
+        if (e.negrito && !est.negrito) ajuste.negrito = true;
+        if (e.bordas) {
+          const b = { ...est.bordas };
+          for (const lado of ["esq", "dir", "cima", "baixo"] as const) if (!b[lado] && e.bordas[lado]) b[lado] = e.bordas[lado];
+          ajuste.bordas = b;
+        }
+        if (Object.keys(ajuste).length) mudancas.push(mudancaEstilo(p, aba, l, c, ajuste));
+      }
+    }
+    return mudancas;
+  }
+
+  // ---- validação de dados
+
+  /** Regra de lista da célula ativa (com seta visível), ou null. */
+  #regraDaLista(): Validacao | null {
+    const a = this.#sel;
+    const v = a ? validacaoDaCelula(this.#aba ?? undefined, a.l, a.c) : null;
+    return v && v.tipo === "list" && v.mostrarSeta && this.#opcoes.editavel ? v : null;
+  }
+
+  /** Botão ▼ ao lado da célula ativa (px sem zoom), como no Excel. */
+  #setaLista(): { x: number; y: number; lado: number } | null {
+    const aba = this.#aba;
+    const a = this.#sel;
+    if (!aba || !a || this.#editando || !this.#regraDaLista()) return null;
+    const m = expandirMesclagens(aba, { l1: a.l, c1: a.c, l2: a.l, c2: a.c });
+    const { x, y } = this.#geo;
+    if (m.c2 + 1 >= x.length || m.l2 + 1 >= y.length) return null;
+    const fc = Math.min(aba.congelarColunas, x.length - 1);
+    const fr = Math.min(aba.congelarLinhas, y.length - 1);
+    const lado = Math.max(12, Math.min(18, y[m.l2 + 1]! - y[m.l1]!));
+    const px = this.#lc + x[m.c2 + 1]! - (m.c2 < fc ? 0 : this.#rolagem.scrollLeft / this.#zoom) + 2;
+    const py = this.#ac + y[m.l2 + 1]! - (m.l2 < fr ? 0 : this.#rolagem.scrollTop / this.#zoom) - lado;
+    return { x: px, y: py, lado };
+  }
+
+  #desenharSetaLista(ctx: CanvasRenderingContext2D): void {
+    const b = this.#setaLista();
+    if (!b) return;
+    ctx.fillStyle = this.#t.cab;
+    ctx.fillRect(b.x, b.y, b.lado, b.lado);
+    ctx.strokeStyle = this.#t.cabLinha;
+    ctx.lineWidth = 1;
+    ctx.strokeRect(b.x + 0.5, b.y + 0.5, b.lado - 1, b.lado - 1);
+    ctx.fillStyle = this.#t.cabTexto;
+    const cx = b.x + b.lado / 2;
+    const cy = b.y + b.lado / 2;
+    ctx.beginPath();
+    ctx.moveTo(cx - 4, cy - 2);
+    ctx.lineTo(cx + 4, cy - 2);
+    ctx.lineTo(cx, cy + 3);
+    ctx.closePath();
+    ctx.fill();
+  }
+
+  #sobSetaLista(e: MouseEvent): boolean {
+    const b = this.#setaLista();
+    if (!b) return false;
+    const { px, py } = this.#pontoDe(e);
+    return px >= b.x && px <= b.x + b.lado && py >= b.y && py <= b.y + b.lado;
+  }
+
+  /** Abre a lista suspensa da célula ativa (clique na ▼ ou Alt+↓). */
+  abrirLista(): void {
+    const aba = this.#aba;
+    const p = this.#planilha;
+    const a = this.#sel;
+    const regra = this.#regraDaLista();
+    if (!aba || !p || !a || !regra) return;
+    const opcoes = opcoesDaLista(p, this.#abaAtual, regra, a.l, a.c, this.#regiao);
+    this.#fecharMenu();
+    const caixa = document.createElement("div");
+    caixa.setAttribute("role", "listbox");
+    caixa.setAttribute("aria-label", "Opções da célula");
+    Object.assign(caixa.style, { position: "fixed", zIndex: "1000", minWidth: "140px", maxHeight: "220px", overflow: "auto", padding: "4px", borderRadius: "8px", background: v("faixaBg"), color: v("botaoTexto"), border: `1px solid ${v("borda")}`, boxShadow: "0 6px 20px rgba(0,0,0,.25)", font: "13px system-ui, sans-serif" });
+    const atual = aba.celulas.get(chave(a.l, a.c))?.texto ?? "";
+    const itens = opcoes.map((t) => {
+      const o = document.createElement("div");
+      o.setAttribute("role", "option");
+      o.tabIndex = -1;
+      o.textContent = t;
+      o.setAttribute("aria-selected", String(t === atual));
+      Object.assign(o.style, { padding: "4px 8px", borderRadius: "4px", cursor: "pointer", whiteSpace: "nowrap" });
+      o.addEventListener("click", () => escolher(t));
+      o.addEventListener("pointerenter", () => o.focus());
+      o.addEventListener("focus", () => (o.style.background = v("hover")));
+      o.addEventListener("blur", () => (o.style.background = "transparent"));
+      caixa.append(o);
+      return o;
+    });
+    if (!itens.length) {
+      const vazio = document.createElement("div");
+      vazio.textContent = "(lista vazia)";
+      Object.assign(vazio.style, { padding: "4px 8px", opacity: ".7" });
+      caixa.append(vazio);
+    }
+    const escolher = (t: string): void => {
+      this.#fecharMenu();
+      this.#rolagem.focus({ preventScroll: true });
+      this.#aplicar("Escolher da lista", [mudancaTexto(p, aba, a.l, a.c, t, this.#regiao)]);
+    };
+    caixa.addEventListener("keydown", (e) => {
+      const i = itens.indexOf(document.activeElement as HTMLDivElement);
+      if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+        e.preventDefault();
+        itens[Math.max(0, Math.min(itens.length - 1, i + (e.key === "ArrowDown" ? 1 : -1)))]?.focus();
+      } else if (e.key === "Enter" && i >= 0) {
+        e.preventDefault();
+        escolher(opcoes[i]!);
+      } else if (e.key === "Escape") this.#rolagem.focus({ preventScroll: true });
+    });
+    this.#raiz.append(caixa);
+    const r = this.#rolagem.getBoundingClientRect();
+    const b = this.#setaLista();
+    const m = expandirMesclagens(aba, { l1: a.l, c1: a.c, l2: a.l, c2: a.c });
+    const { x } = this.#geo;
+    const fc = Math.min(aba.congelarColunas, x.length - 1);
+    const esquerda = this.#lc + x[m.c1]! - (m.c1 < fc ? 0 : this.#rolagem.scrollLeft / this.#zoom);
+    this.#posicionarFlutuante(caixa, r.left + esquerda * this.#zoom, r.top + ((b?.y ?? 0) + (b?.lado ?? 0)) * this.#zoom + 2);
+    this.#fecharAoClicarFora(caixa);
+    (itens.find((o) => o.getAttribute("aria-selected") === "true") ?? itens[0])?.focus();
+  }
+
+  /** A regra de validação que recusa a mudança, ou null se pode gravar. */
+  #regraQueBarra(l: number, c: number, m: Mudanca): Validacao | null {
+    const p = this.#planilha;
+    const regra = validacaoDaCelula(this.#aba ?? undefined, l, c);
+    if (!p || !regra || !regra.mostrarErro || m.depois?.formula !== undefined) return null;
+    return valorValido(p, this.#abaAtual, regra, l, c, m.depois?.valor ?? null, this.#regiao) ? null : regra;
+  }
+
+  /** Valor fora da regra: "Parar" recusa (tentar de novo / cancelar); "Aviso" e "Informação" deixam gravar. */
+  async #avisarInvalido(regra: Validacao, l: number, c: number, m: Mudanca, texto: string): Promise<void> {
+    const msg = mensagemDeErro(regra);
+    const titulo = regra.tituloErro || "Valor não permitido";
+    const estilo = regra.estiloErro ?? "stop";
+    const botoes = estilo === "stop" ? ["Tentar de novo", "Cancelar"] : estilo === "warning" ? ["Gravar assim mesmo", "Corrigir", "Cancelar"] : ["OK", "Cancelar"];
+    const r = await this.#escolher(titulo, estilo === "warning" ? `${msg} Deseja continuar?` : msg, botoes);
+    if (r === "Gravar assim mesmo" || r === "OK") {
+      this.#aplicar("Editar célula", [m]);
+      return;
+    }
+    if (r === "Tentar de novo" || r === "Corrigir") {
+      this.#sel = { l, c };
+      this.#foco = { l, c };
+      this.#aoMudarSelecao();
+      this.editarCelula(texto);
+    }
+  }
+
+  /** Caixa com botões (sem o `confirm` do navegador). Devolve o texto do botão, ou null (Esc). */
+  #escolher(titulo: string, mensagem: string, botoes: string[]): Promise<string | null> {
+    return new Promise((responder) => {
+      const fundo = document.createElement("div");
+      Object.assign(fundo.style, { position: "fixed", inset: "0", zIndex: "1000", display: "flex", alignItems: "center", justifyContent: "center", background: "rgba(0,0,0,.35)" });
+      const caixa = document.createElement("div");
+      caixa.setAttribute("role", "alertdialog");
+      caixa.setAttribute("aria-label", titulo);
+      Object.assign(caixa.style, { display: "flex", flexDirection: "column", gap: "12px", width: "340px", maxWidth: "90%", padding: "16px", borderRadius: "10px", background: v("faixaBg"), color: v("botaoTexto"), border: `1px solid ${v("borda")}`, font: "13px system-ui, sans-serif" });
+      const t = document.createElement("strong");
+      t.textContent = titulo;
+      const corpo = document.createElement("div");
+      corpo.textContent = mensagem;
+      corpo.style.whiteSpace = "pre-wrap";
+      const linha = document.createElement("div");
+      Object.assign(linha.style, { display: "flex", justifyContent: "flex-end", gap: "8px", flexWrap: "wrap" });
+      const fechar = (x: string | null): void => {
+        fundo.remove();
+        this.#rolagem.focus({ preventScroll: true });
+        responder(x);
+      };
+      const els = botoes.map((rotulo) => {
+        const b = document.createElement("button");
+        b.type = "button";
+        b.textContent = rotulo;
+        Object.assign(b.style, { padding: "5px 14px", borderRadius: "6px", border: `1px solid ${v("borda")}`, background: "transparent", color: "inherit", font: "inherit", cursor: "pointer" });
+        b.addEventListener("click", () => fechar(rotulo));
+        return b;
+      });
+      linha.append(...els);
+      caixa.append(t, corpo, linha);
+      fundo.append(caixa);
+      fundo.addEventListener("keydown", (e) => {
+        e.stopPropagation();
+        if (e.key === "Escape") fechar(null);
+      });
+      this.#raiz.append(fundo);
+      els[0]?.focus();
+    });
+  }
+
+  /** Abre o editor da célula ativa já com um texto (usado ao "tentar de novo"). */
+  editarCelula(texto: string): void {
+    const a = this.#sel;
+    if (!a || !this.#opcoes.editavel) return;
+    this.#iniciarEdicao(texto);
+  }
+
+  #mostrarMensagemDeEntrada(): void {
+    this.#dica?.remove();
+    this.#dica = null;
+    const aba = this.#aba;
+    const a = this.#sel;
+    const regra = a ? validacaoDaCelula(aba ?? undefined, a.l, a.c) : null;
+    if (!aba || !a || !regra?.mostrarEntrada || !(regra.tituloEntrada || regra.mensagemEntrada)) return;
+    const dica = document.createElement("div");
+    dica.setAttribute("role", "tooltip");
+    Object.assign(dica.style, { position: "fixed", zIndex: "900", maxWidth: "260px", padding: "6px 9px", borderRadius: "6px", background: v("faixaBg"), color: v("botaoTexto"), border: `1px solid ${v("borda")}`, boxShadow: "0 3px 10px rgba(0,0,0,.2)", font: "12px system-ui, sans-serif", pointerEvents: "none", whiteSpace: "pre-wrap" });
+    if (regra.tituloEntrada) {
+      const t = document.createElement("strong");
+      t.textContent = regra.tituloEntrada;
+      t.style.display = "block";
+      dica.append(t);
+    }
+    if (regra.mensagemEntrada) dica.append(regra.mensagemEntrada);
+    const { x, y } = this.#geo;
+    const m = expandirMesclagens(aba, { l1: a.l, c1: a.c, l2: a.l, c2: a.c });
+    if (m.c2 + 1 >= x.length || m.l2 + 1 >= y.length) return;
+    const fc = Math.min(aba.congelarColunas, x.length - 1);
+    const fr = Math.min(aba.congelarLinhas, y.length - 1);
+    const r = this.#rolagem.getBoundingClientRect();
+    const px = this.#lc + x[m.c1]! - (m.c1 < fc ? 0 : this.#rolagem.scrollLeft / this.#zoom);
+    const py = this.#ac + y[m.l2 + 1]! - (m.l2 < fr ? 0 : this.#rolagem.scrollTop / this.#zoom);
+    this.#raiz.append(dica);
+    this.#dica = dica;
+    dica.style.left = `${r.left + px * this.#zoom + 12}px`;
+    dica.style.top = `${r.top + py * this.#zoom + 6}px`;
+  }
+
+  /** Cria ou troca a validação das células selecionadas (caixa própria, sem `prompt`). */
+  async editarValidacao(): Promise<void> {
+    const aba = this.#aba;
+    const r = this.#intervaloUtil();
+    if (!aba || !r || !this.#opcoes.editavel) return;
+    const atual = validacaoDaCelula(aba, r.l1, r.c1);
+    const nova = await this.#dialogoValidacao(r, atual);
+    if (nova === undefined) return;
+    this.#trocarValidacoes("Validação de dados", nova ? [...this.#semValidacaoEm(aba, r), nova] : this.#semValidacaoEm(aba, r));
+  }
+
+  /** Tira a validação das células selecionadas. */
+  limparValidacao(): void {
+    const aba = this.#aba;
+    const r = this.#intervaloUtil();
+    if (!aba || !r || !aba.validacoes?.length) return;
+    this.#trocarValidacoes("Remover validação", this.#semValidacaoEm(aba, r));
+  }
+
+  /** Validações da aba sem a parte que cai no intervalo (um intervalo cortado vira pedaços). */
+  #semValidacaoEm(aba: Aba, r: Intervalo): Validacao[] {
+    const cortar = (i: Intervalo): Intervalo[] => {
+      if (i.l2 < r.l1 || i.l1 > r.l2 || i.c2 < r.c1 || i.c1 > r.c2) return [i];
+      const pedacos: Intervalo[] = [];
+      if (i.l1 < r.l1) pedacos.push({ ...i, l2: r.l1 - 1 });
+      if (i.l2 > r.l2) pedacos.push({ ...i, l1: r.l2 + 1 });
+      const l1 = Math.max(i.l1, r.l1);
+      const l2 = Math.min(i.l2, r.l2);
+      if (i.c1 < r.c1) pedacos.push({ l1, l2, c1: i.c1, c2: r.c1 - 1 });
+      if (i.c2 > r.c2) pedacos.push({ l1, l2, c1: r.c2 + 1, c2: i.c2 });
+      return pedacos;
+    };
+    return (aba.validacoes ?? []).flatMap((x) => {
+      const intervalos = x.intervalos.flatMap(cortar);
+      return intervalos.length ? [{ ...x, intervalos }] : [];
+    });
+  }
+
+  #trocarValidacoes(rotulo: string, novas: Validacao[]): void {
+    const aba = this.#aba;
+    if (!aba) return;
+    const antes = aba.validacoes;
+    const depois = novas.length ? novas : undefined;
+    this.#executar({
+      rotulo,
+      fazer: () => {
+        aba.validacoes = depois;
+        this.#mostrarMensagemDeEntrada();
+        this.#agendar();
+      },
+      desfazer: () => {
+        aba.validacoes = antes;
+        this.#mostrarMensagemDeEntrada();
+        this.#agendar();
+      },
+    });
+  }
+
+  /** Formulário da validação. undefined = cancelou; null = "Qualquer valor" (remove). */
+  #dialogoValidacao(r: Intervalo, atual: Validacao | null): Promise<Validacao | null | undefined> {
+    return new Promise((responder) => {
+      const fundo = document.createElement("div");
+      Object.assign(fundo.style, { position: "fixed", inset: "0", zIndex: "1000", display: "flex", alignItems: "center", justifyContent: "center", background: "rgba(0,0,0,.35)" });
+      const caixa = document.createElement("form");
+      caixa.setAttribute("role", "dialog");
+      caixa.setAttribute("aria-label", "Validação de dados");
+      Object.assign(caixa.style, { display: "flex", flexDirection: "column", gap: "10px", width: "360px", maxWidth: "92%", padding: "16px", borderRadius: "10px", background: v("faixaBg"), color: v("botaoTexto"), border: `1px solid ${v("borda")}`, font: "13px system-ui, sans-serif" });
+      const estiloCampo = { padding: "5px 8px", borderRadius: "6px", border: `1px solid ${v("borda")}`, background: "transparent", color: "inherit", font: "inherit" };
+      const campo = <T extends HTMLElement>(rotulo: string, el: T): { linha: HTMLLabelElement; el: T } => {
+        const l = document.createElement("label");
+        Object.assign(l.style, { display: "flex", flexDirection: "column", gap: "4px" });
+        Object.assign(el.style, estiloCampo);
+        l.append(rotulo, el);
+        return { linha: l, el };
+      };
+      const select = (opcoes: Array<[string, string]>, valor: string): HTMLSelectElement => {
+        const s = document.createElement("select");
+        for (const [v1, t] of opcoes) s.append(new Option(t, v1));
+        s.value = valor;
+        for (const o of Array.from(s.options)) Object.assign(o.style, { background: v("faixaBg"), color: v("botaoTexto") });
+        return s;
+      };
+      const input = (valor = ""): HTMLInputElement => {
+        const i = document.createElement("input");
+        i.value = valor;
+        return i;
+      };
+      const titulo = document.createElement("strong");
+      titulo.textContent = "Validação de dados";
+      const tipo = campo("Permitir", select([["any", "Qualquer valor"], ["list", "Lista"], ["whole", "Número inteiro"], ["decimal", "Decimal"], ["date", "Data"], ["time", "Hora"], ["textLength", "Tamanho do texto"], ["custom", "Personalizado (fórmula)"]], atual?.tipo ?? "list"));
+      const op = campo("Dados", select([["between", "Entre"], ["notBetween", "Não está entre"], ["equal", "Igual a"], ["notEqual", "Diferente de"], ["greaterThan", "Maior que"], ["lessThan", "Menor que"], ["greaterThanOrEqual", "Maior ou igual a"], ["lessThanOrEqual", "Menor ou igual a"]], atual?.operador ?? "between"));
+      const paraTela = (f: string | undefined): string => {
+        if (f === undefined) return "";
+        const itens = /^"([\s\S]*)"$/.exec(f);
+        if (itens) return itens[1]!.replace(/""/g, '"').split(",").join("; ");
+        return f.startsWith("=") ? f : `=${formulaParaTela(f, this.#regiao)}`;
+      };
+      const f1 = campo("Itens (separados por ;) ou intervalo, ex.: =$A$1:$A$5", input(paraTela(atual?.formula1)));
+      const f2 = campo("Máximo", input(paraTela(atual?.formula2)));
+      const erro = campo("Mensagem se o valor não for aceito (opcional)", input(atual?.mensagemErro ?? ""));
+      const entrada = campo("Mensagem ao selecionar a célula (opcional)", input(atual?.mensagemEntrada ?? ""));
+      const atualizar = (): void => {
+        const t = tipo.el.value;
+        const usaOp = !["any", "list", "custom"].includes(t);
+        op.linha.style.display = usaOp ? "flex" : "none";
+        f1.linha.style.display = t === "any" ? "none" : "flex";
+        f2.linha.style.display = usaOp && (op.el.value === "between" || op.el.value === "notBetween") ? "flex" : "none";
+        f1.linha.firstChild!.textContent = t === "list" ? "Itens (separados por ;) ou intervalo, ex.: =$A$1:$A$5" : t === "custom" ? "Fórmula que deve dar VERDADEIRO, ex.: =A1>0" : usaOp && (op.el.value === "between" || op.el.value === "notBetween") ? "Mínimo" : "Valor";
+        erro.linha.style.display = entrada.linha.style.display = t === "any" ? "none" : "flex";
+      };
+      tipo.el.addEventListener("change", atualizar);
+      op.el.addEventListener("change", atualizar);
+      atualizar();
+      const aviso = document.createElement("div");
+      aviso.setAttribute("role", "alert");
+      aviso.style.color = "#d13438";
+      const botoes = document.createElement("div");
+      Object.assign(botoes.style, { display: "flex", justifyContent: "flex-end", gap: "8px" });
+      const botao = (texto: string, t: "submit" | "button"): HTMLButtonElement => {
+        const b = document.createElement("button");
+        b.type = t;
+        b.textContent = texto;
+        Object.assign(b.style, { padding: "5px 14px", borderRadius: "6px", border: `1px solid ${v("borda")}`, background: "transparent", color: "inherit", font: "inherit", cursor: "pointer" });
+        return b;
+      };
+      const cancelar = botao("Cancelar", "button");
+      botoes.append(cancelar, botao("OK", "submit"));
+      caixa.append(titulo, tipo.linha, op.linha, f1.linha, f2.linha, erro.linha, entrada.linha, aviso, botoes);
+      fundo.append(caixa);
+      const fechar = (x: Validacao | null | undefined): void => {
+        fundo.remove();
+        this.#rolagem.focus({ preventScroll: true });
+        responder(x);
+      };
+      /** Texto da tela → fórmula do arquivo: "=A1:A5" vira referência; "10" ou "31/12/2026" vira número. */
+      const paraArquivo = (texto: string, t: string): string | null => {
+        const x = texto.trim();
+        if (x === "") return null;
+        if (x.startsWith("=")) return formulaDeTela(x.slice(1), this.#regiao);
+        if (t === "list") return `"${x.split(";").map((i) => i.trim()).filter(Boolean).join(",").replace(/"/g, '""')}"`;
+        if (t === "date" || t === "time") {
+          const it = interpretar(x, this.#regiao);
+          return typeof it.valor === "number" ? String(it.valor) : null;
+        }
+        const n = Number(x.replace(/\./g, "").replace(",", "."));
+        return Number.isFinite(n) ? String(n) : null;
+      };
+      caixa.addEventListener("submit", (e) => {
+        e.preventDefault();
+        const t = tipo.el.value as Validacao["tipo"];
+        if (t === "any") return fechar(null);
+        const a1 = paraArquivo(f1.el.value, t);
+        const usa2 = f2.linha.style.display !== "none";
+        const a2 = usa2 ? paraArquivo(f2.el.value, t) : null;
+        if (a1 === null || (usa2 && a2 === null)) {
+          aviso.textContent = t === "list" ? "Escreva os itens da lista ou um intervalo." : "Preencha os valores com números, datas ou uma fórmula começando com =.";
+          return;
+        }
+        const nova: Validacao = { intervalos: [{ ...r }], tipo: t, permitirVazio: true, mostrarSeta: true, mostrarErro: true, mostrarEntrada: !!entrada.el.value.trim(), formula1: a1 };
+        if (!["list", "custom"].includes(t)) nova.operador = op.el.value;
+        if (usa2 && a2 !== null) nova.formula2 = a2;
+        if (erro.el.value.trim()) nova.mensagemErro = erro.el.value.trim();
+        if (entrada.el.value.trim()) nova.mensagemEntrada = entrada.el.value.trim();
+        if (atual?.estiloErro) nova.estiloErro = atual.estiloErro;
+        if (atual?.tituloErro) nova.tituloErro = atual.tituloErro;
+        if (atual?.tituloEntrada) nova.tituloEntrada = atual.tituloEntrada;
+        fechar(nova);
+      });
+      cancelar.addEventListener("click", () => fechar(undefined));
+      fundo.addEventListener("keydown", (e) => {
+        e.stopPropagation();
+        if (e.key === "Escape") fechar(undefined);
+      });
+      this.#raiz.append(fundo);
+      tipo.el.focus();
+    });
   }
 
   // ---- alça de preenchimento
@@ -918,7 +1663,8 @@ export class VisualizadorPlanilha {
     }
     const d = this.#divisaSob(e);
     const sobGrafico = !d && aba && this.#opcoes.editavel ? this.#sobGrafico(e, aba) : null;
-    this.#rolagem.style.cursor = d ? (d.tipo === "col" ? "col-resize" : "row-resize") : sobGrafico ? (sobGrafico.modo === "mover" ? "move" : CURSOR_ALCA[sobGrafico.modo]) : aba && this.#botaoSob(e, aba) !== null ? "pointer" : this.#sobAlca(e) ? "crosshair" : "default";
+    const sobLink = !d && !sobGrafico ? this.#mostrarNotaSob(e) : false;
+    this.#rolagem.style.cursor = sobLink && (!this.#opcoes.editavel || e.ctrlKey || e.metaKey) ? "pointer" : d ? (d.tipo === "col" ? "col-resize" : "row-resize") : sobGrafico ? (sobGrafico.modo === "mover" ? "move" : CURSOR_ALCA[sobGrafico.modo]) : aba && this.#botaoSob(e, aba) !== null ? "pointer" : this.#sobAlca(e) ? "crosshair" : "default";
   }
 
   #soltar(e: PointerEvent): void {
@@ -959,6 +1705,12 @@ export class VisualizadorPlanilha {
       };
       this.#rolagem.setPointerCapture(e.pointerId);
       e.preventDefault();
+      return;
+    }
+    if (aba && e.button === 0 && !d && this.#sobSetaLista(e)) {
+      e.preventDefault();
+      this.#confirmarEdicao();
+      this.abrirLista();
       return;
     }
     if (aba && e.button === 0 && !d) {
@@ -1158,9 +1910,10 @@ export class VisualizadorPlanilha {
   /** Executa algo que pode mexer nas abas e mantém a tela na aba certa. */
   #comAbas(acao: () => boolean): void {
     const mostrada = this.#aba;
-    const antes = this.#planilha?.abas.map((a) => a.nome).join("\0");
+    const assinatura = (): string | undefined => this.#planilha?.abas.map((a) => `${a.nome}${a.oculta ? "\u0001" : ""}`).join("\0");
+    const antes = assinatura();
     if (!acao()) return;
-    if (this.#planilha?.abas.map((a) => a.nome).join("\0") !== antes) this.#sincronizarAbas(mostrada);
+    if (assinatura() !== antes) this.#sincronizarAbas(mostrada);
     this.#aposMudanca();
   }
 
@@ -1229,6 +1982,126 @@ export class VisualizadorPlanilha {
     const unica = r.l1 === r.l2 && r.c1 === r.c2;
     const area = unica ? semCabecalho(aba, regiaoAtual(aba, ativa), ativa.c) : r;
     this.#aplicar("Classificar", mudancasOrdenar(aba, area, ativa.c, crescente));
+  }
+
+  /** "Classificação personalizada": até 3 critérios, com ou sem linha de cabeçalho. */
+  async classificarPersonalizado(): Promise<void> {
+    const aba = this.#aba;
+    const r = this.#intervaloUtil();
+    const ativa = this.#sel;
+    if (!this.#opcoes.editavel || !aba || !r || !ativa) return;
+    const unica = r.l1 === r.l2 && r.c1 === r.c2;
+    let area = unica ? regiaoAtual(aba, ativa) : r;
+    // cabeçalho: a 1ª linha é texto e a 2ª não é só texto (mesmo palpite do Excel)
+    const p = this.#planilha;
+    const palpite = pareceCabecalho(aba, area, (e) => !!p?.estilos[e]?.negrito);
+    const escolha = await this.#dialogoOrdem(area, palpite, ativa.c);
+    if (!escolha) return;
+    if (escolha.cabecalho) area = { ...area, l1: area.l1 + 1 };
+    if (area.l2 <= area.l1) return;
+    const m = mudancasOrdenarPor(aba, area, escolha.niveis);
+    if (!m.length && aba.mesclagens.some((x) => x.l1 <= area.l2 && x.l2 >= area.l1 && x.c1 <= area.c2 && x.c2 >= area.c1)) {
+      void this.#escolher("Classificar", "Não dá para classificar um intervalo com células mescladas. Desfaça a mesclagem e tente de novo.", ["OK"]);
+      return;
+    }
+    this.#aplicar("Classificar", m);
+  }
+
+  #dialogoOrdem(area: Intervalo, cabecalho: boolean, colAtiva: number): Promise<{ cabecalho: boolean; niveis: NivelOrdem[] } | null> {
+    const aba = this.#aba!;
+    return new Promise((responder) => {
+      const fundo = document.createElement("div");
+      Object.assign(fundo.style, { position: "fixed", inset: "0", zIndex: "1000", display: "flex", alignItems: "center", justifyContent: "center", background: "rgba(0,0,0,.35)" });
+      const caixa = document.createElement("form");
+      caixa.setAttribute("role", "dialog");
+      caixa.setAttribute("aria-label", "Classificação personalizada");
+      Object.assign(caixa.style, { display: "flex", flexDirection: "column", gap: "10px", width: "400px", maxWidth: "92%", padding: "16px", borderRadius: "10px", background: v("faixaBg"), color: v("botaoTexto"), border: `1px solid ${v("borda")}`, font: "13px system-ui, sans-serif" });
+      const estilo = { padding: "5px 8px", borderRadius: "6px", border: `1px solid ${v("borda")}`, background: "transparent", color: "inherit", font: "inherit" };
+      const titulo = document.createElement("strong");
+      titulo.textContent = "Classificação personalizada";
+      const rotCab = document.createElement("label");
+      const cab = document.createElement("input");
+      cab.type = "checkbox";
+      cab.checked = cabecalho;
+      rotCab.append(cab, " Meus dados têm cabeçalho");
+      Object.assign(rotCab.style, { display: "flex", gap: "6px", alignItems: "center" });
+      const nomes = (): Array<[string, string]> => {
+        const saida: Array<[string, string]> = [];
+        for (let c = area.c1; c <= area.c2; c++) {
+          const t = cab.checked ? aba.celulas.get(chave(area.l1, c))?.texto : "";
+          saida.push([String(c), t ? `${t} (coluna ${indiceParaColuna(c)})` : `Coluna ${indiceParaColuna(c)}`]);
+        }
+        return saida;
+      };
+      const niveis: Array<{ col: HTMLSelectElement; ordem: HTMLSelectElement }> = [];
+      const listaNiveis = document.createElement("div");
+      Object.assign(listaNiveis.style, { display: "flex", flexDirection: "column", gap: "6px" });
+      const preencherColunas = (s: HTMLSelectElement, vazio: boolean): void => {
+        const atual = s.value;
+        s.replaceChildren();
+        if (vazio) s.append(new Option("(nenhum)", ""));
+        for (const [val, t] of nomes()) s.append(new Option(t, val));
+        if (atual !== undefined && [...Array.from(s.options)].some((o) => o.value === atual)) s.value = atual;
+      };
+      ["Classificar por", "Depois por", "Depois por"].forEach((rotulo, k) => {
+        const linha = document.createElement("div");
+        Object.assign(linha.style, { display: "grid", gridTemplateColumns: "90px 1fr 110px", gap: "6px", alignItems: "center" });
+        const r = document.createElement("span");
+        r.textContent = rotulo;
+        const col = document.createElement("select");
+        col.setAttribute("aria-label", `${rotulo} (${k + 1})`);
+        Object.assign(col.style, estilo);
+        preencherColunas(col, k > 0);
+        if (k === 0) col.value = String(colAtiva >= area.c1 && colAtiva <= area.c2 ? colAtiva : area.c1);
+        const ordem = document.createElement("select");
+        ordem.setAttribute("aria-label", `Ordem (${k + 1})`);
+        Object.assign(ordem.style, estilo);
+        ordem.append(new Option("A → Z", "1"), new Option("Z → A", "0"));
+        for (const s of [col, ordem]) for (const o of Array.from(s.options)) Object.assign(o.style, { background: v("faixaBg"), color: v("botaoTexto") });
+        linha.append(r, col, ordem);
+        listaNiveis.append(linha);
+        niveis.push({ col, ordem });
+      });
+      cab.addEventListener("change", () => niveis.forEach((n, k) => preencherColunas(n.col, k > 0)));
+      const botoes = document.createElement("div");
+      Object.assign(botoes.style, { display: "flex", justifyContent: "flex-end", gap: "8px" });
+      const botao = (texto: string, t: "submit" | "button"): HTMLButtonElement => {
+        const b = document.createElement("button");
+        b.type = t;
+        b.textContent = texto;
+        Object.assign(b.style, { padding: "5px 14px", borderRadius: "6px", border: `1px solid ${v("borda")}`, background: "transparent", color: "inherit", font: "inherit", cursor: "pointer" });
+        return b;
+      };
+      const cancelar = botao("Cancelar", "button");
+      botoes.append(cancelar, botao("OK", "submit"));
+      caixa.append(titulo, rotCab, listaNiveis, botoes);
+      fundo.append(caixa);
+      const fechar = (x: { cabecalho: boolean; niveis: NivelOrdem[] } | null): void => {
+        fundo.remove();
+        this.#rolagem.focus({ preventScroll: true });
+        responder(x);
+      };
+      caixa.addEventListener("submit", (e) => {
+        e.preventDefault();
+        const vistos = new Set<number>();
+        const lista: NivelOrdem[] = [];
+        for (const n of niveis) {
+          if (n.col.value === "") continue;
+          const c = Number(n.col.value);
+          if (vistos.has(c)) continue;
+          vistos.add(c);
+          lista.push({ c, crescente: n.ordem.value === "1" });
+        }
+        fechar({ cabecalho: cab.checked, niveis: lista });
+      });
+      cancelar.addEventListener("click", () => fechar(null));
+      fundo.addEventListener("keydown", (e) => {
+        e.stopPropagation();
+        if (e.key === "Escape") fechar(null);
+      });
+      this.#raiz.append(fundo);
+      niveis[0]!.col.focus();
+    });
   }
 
   #preencher(sentido: "baixo" | "direita"): void {
@@ -1364,8 +2237,15 @@ export class VisualizadorPlanilha {
         if (aba && p && r) this.#aplicar("Soma automática", mudancasAutoSoma(p, aba, r, this.#regiao));
       },
       ordenar: (cresc) => this.#ordenar(cresc),
+      ordenarPersonalizado: () => void this.classificarPersonalizado(),
       grafico: (tipo) => void this.inserirGrafico(tipo),
       filtro: () => this.alternarFiltro(),
+      validacao: () => void this.editarValidacao(),
+      tabela: (acao) => this.tabela(acao),
+      comentario: () => void this.editarComentario(),
+      link: () => void this.editarLink(),
+      estadoTabela: () => this.#estadoTabela(),
+      limparValidacao: () => this.limparValidacao(),
       localizar: (substituir) => this.abrirLocalizar(substituir),
       imagem: () => this.#escolherImagem(),
       condicional: (tipo) => void this.formatarCondicional(tipo),
@@ -1459,6 +2339,16 @@ export class VisualizadorPlanilha {
         this.abrirLocalizar(t === "h");
         return;
       }
+      if (ed && !e.shiftKey && t === "k") {
+        e.preventDefault();
+        void this.editarLink();
+        return;
+      }
+      if (ed && !e.shiftKey && (t === "t" || t === "l")) {
+        e.preventDefault();
+        this.tabela("criar");
+        return;
+      }
       if (ed && e.shiftKey && t === "l") {
         e.preventDefault();
         this.alternarFiltro();
@@ -1492,6 +2382,11 @@ export class VisualizadorPlanilha {
         this.#alternar(t === "b" ? "negrito" : t === "i" ? "italico" : "sublinhado");
         return;
       }
+    }
+    if (e.altKey && k === "ArrowDown" && this.#regraDaLista()) {
+      e.preventDefault();
+      this.abrirLista();
+      return;
     }
     if (k === "ArrowUp" || k === "ArrowDown" || k === "ArrowLeft" || k === "ArrowRight") {
       e.preventDefault();
@@ -1527,6 +2422,9 @@ export class VisualizadorPlanilha {
       const f = this.#foco && !e.shiftKey ? ativa : ativa;
       const r = k === "Enter" ? (e.shiftKey ? "ArrowUp" : "ArrowDown") : e.shiftKey ? "ArrowLeft" : "ArrowRight";
       this.#irPara(this.#moverDe(f, r, false, true), false);
+    } else if (ed && k === "F2" && e.shiftKey) {
+      e.preventDefault();
+      void this.editarComentario();
     } else if (ed && k === "F2") {
       e.preventDefault();
       this.#iniciarEdicao();
@@ -1620,7 +2518,15 @@ export class VisualizadorPlanilha {
     this.#editando = null;
     const texto = this.#editor.value;
     this.#editor.style.display = "none";
-    if (texto !== ed.inicial) this.#aplicar("Editar célula", [mudancaTexto(p, aba, ed.l, ed.c, texto, this.#regiao)]);
+    if (texto !== ed.inicial) {
+      const m = mudancaTexto(p, aba, ed.l, ed.c, texto, this.#regiao);
+      const regra = this.#regraQueBarra(ed.l, ed.c, m);
+      if (regra) {
+        void this.#avisarInvalido(regra, ed.l, ed.c, m, texto);
+        return;
+      }
+      this.#aplicar("Editar célula", [m]);
+    }
     if (depois) {
       this.#rolagem.focus({ preventScroll: true });
       this.#irPara(this.#moverDe({ l: ed.l, c: ed.c }, depois, false, true), false);
@@ -1747,6 +2653,13 @@ export class VisualizadorPlanilha {
     if (!aba || !alvo) return;
     this.#confirmarEdicao();
     this.#rolagem.focus({ preventScroll: true });
+    if (alvo.zona === "celula" && e.button === 0 && (!this.#opcoes.editavel || e.ctrlKey || e.metaKey)) {
+      const link = this.#linkEm(alvo.l, alvo.c);
+      if (link) {
+        this.abrirLink(link);
+        return;
+      }
+    }
     let nova: Posicao;
     let foco: Posicao;
     if (alvo.zona === "canto") {
@@ -1790,6 +2703,7 @@ export class VisualizadorPlanilha {
       if (f) this.#garantirVisivel(f.l, f.c);
     }
     this.#atualizarBarra();
+    this.#mostrarMensagemDeEntrada();
     this.#agendar();
   }
 
@@ -1838,7 +2752,15 @@ export class VisualizadorPlanilha {
     const a = this.#sel;
     if (!this.#opcoes.editavel || !aba || !p || !a) return;
     const texto = this.#conteudo.value;
-    if (texto !== this.#textoParaEditar(a.l, a.c)) this.#aplicar("Editar célula", [mudancaTexto(p, aba, a.l, a.c, texto, this.#regiao)]);
+    if (texto !== this.#textoParaEditar(a.l, a.c)) {
+      const m = mudancaTexto(p, aba, a.l, a.c, texto, this.#regiao);
+      const regra = this.#regraQueBarra(a.l, a.c, m);
+      if (regra) {
+        void this.#avisarInvalido(regra, a.l, a.c, m, texto);
+        return;
+      }
+      this.#aplicar("Editar célula", [m]);
+    }
     this.#rolagem.focus({ preventScroll: true });
     this.#irPara(this.#moverDe(a, "ArrowDown", false, true), false);
   }
@@ -1932,6 +2854,7 @@ export class VisualizadorPlanilha {
     if (this.#cabecalhos) this.#desenharCabecalhos(ctx, aba, w, h, fx, fy, colIni, colFim, linIni, linFim, fc, fr);
     this.#desenharFiltro(ctx, aba);
     this.#desenharSelecao(ctx, aba, fx, fy);
+    this.#desenharSetaLista(ctx);
   }
 
   #linha(ctx: CanvasRenderingContext2D, x1: number, y1: number, x2: number, y2: number): void {
@@ -1951,7 +2874,33 @@ export class VisualizadorPlanilha {
 
     const planilha = this.#planilha;
     const avaliar = aba.condicionais?.length && planilha ? (this.#avaliador ??= criarAvaliador(planilha, this.#abaAtual, this.#regiao)) : null;
-    const efeito = (l: number, c: number): Efeito | null => (avaliar ? avaliar(l, c) : null);
+    const tabelas = aba.tabelas?.length ? aba.tabelas : null;
+    const cacheEf = new Map<string, Efeito | null>();
+    const efeito = (l: number, c: number): Efeito | null => {
+      if (!tabelas) return avaliar ? avaliar(l, c) : null;
+      const k = chave(l, c);
+      if (cacheEf.has(k)) return cacheEf.get(k)!;
+      const cond = avaliar ? avaliar(l, c) : null;
+      let t: EstiloCondicional | null = null;
+      for (const tb of tabelas) if ((t = efeitoDaTabela(tb, l, c, planilha?.tema))) break;
+      let r: Efeito | null = cond;
+      if (t) {
+        // o que a própria célula define vale mais que o estilo da tabela; a formatação condicional vale mais que os dois
+        const est = estilos[aba.celulas.get(k)?.estilo ?? -1];
+        const base: Efeito = { ...t };
+        if (est?.fundo) delete base.fundo;
+        if (est && !est.corAutomatica) delete base.cor;
+        if (est?.negrito) delete base.negrito;
+        if (t.bordas) {
+          const b = { ...t.bordas };
+          for (const lado of ["esq", "dir", "cima", "baixo"] as const) if (est?.bordas[lado]) delete b[lado];
+          base.bordas = b;
+        }
+        r = cond ? { ...base, ...cond, bordas: { ...base.bordas, ...cond.bordas } } : base;
+      }
+      cacheEf.set(k, r);
+      return r;
+    };
 
     // 1) fundos
     const cobertas = new Set<string>();
@@ -2065,6 +3014,20 @@ export class VisualizadorPlanilha {
       if (b.dir) this.#borda(ctx, b.dir, r.x + r.w, r.y, r.x + r.w, r.y + r.h);
       if (b.cima) this.#borda(ctx, b.cima, r.x, r.y, r.x + r.w, r.y);
       if (b.baixo) this.#borda(ctx, b.baixo, r.x, r.y + r.h, r.x + r.w, r.y + r.h);
+    }
+    // 5) notas: triângulo vermelho no canto
+    if (aba.comentarios?.size) {
+      ctx.fillStyle = "#E81123";
+      for (const { l, c } of lista) {
+        if (cobertas.has(chave(l, c)) || !aba.comentarios.has(chave(l, c))) continue;
+        const r = retangulo(l, c);
+        ctx.beginPath();
+        ctx.moveTo(r.x + r.w - 7, r.y + 1);
+        ctx.lineTo(r.x + r.w - 1, r.y + 1);
+        ctx.lineTo(r.x + r.w - 1, r.y + 7);
+        ctx.closePath();
+        ctx.fill();
+      }
     }
     void alt;
     void alturaVisivel;
@@ -2527,7 +3490,7 @@ export class VisualizadorPlanilha {
   }
 
   /** Caixa própria para pedir um valor (o `prompt` do navegador trava a página e não segue o tema). null = cancelou. */
-  #perguntar(pergunta: string, inicial = ""): Promise<string | null> {
+  #perguntar(pergunta: string, inicial = "", varias = false): Promise<string | null> {
     return new Promise((responder) => {
       const fundo = document.createElement("div");
       Object.assign(fundo.style, { position: "fixed", inset: "0", zIndex: "1000", display: "flex", alignItems: "center", justifyContent: "center", background: "rgba(0,0,0,.35)" });
@@ -2537,7 +3500,10 @@ export class VisualizadorPlanilha {
       Object.assign(caixa.style, { display: "flex", flexDirection: "column", gap: "10px", width: "320px", maxWidth: "90%", padding: "16px", borderRadius: "10px", background: v("faixaBg"), color: v("botaoTexto"), border: `1px solid ${v("borda")}`, font: "13px system-ui, sans-serif" });
       const rotulo = document.createElement("label");
       rotulo.textContent = pergunta;
-      const campo = document.createElement("input");
+      const campo = document.createElement(varias ? "textarea" : "input");
+      if (varias) Object.assign((campo as HTMLTextAreaElement).style, { minHeight: "90px", resize: "vertical" });
+      // na nota, Ctrl+Enter confirma (Enter quebra a linha)
+      if (varias) campo.addEventListener("keydown", (e) => (e as KeyboardEvent).key === "Enter" && ((e as KeyboardEvent).ctrlKey || (e as KeyboardEvent).metaKey) && caixa.requestSubmit());
       campo.dataset.pergunta = "1";
       campo.value = inicial;
       Object.assign(campo.style, { padding: "6px 8px", borderRadius: "6px", border: `1px solid ${v("borda")}`, background: "transparent", color: "inherit", font: "inherit" });

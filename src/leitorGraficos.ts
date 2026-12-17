@@ -21,7 +21,7 @@ export function caminhoDasRelacoes(arquivo: string): string {
   return `${arquivo.slice(0, i)}/_rels/${arquivo.slice(i + 1)}.rels`;
 }
 
-function relacoes(xml: string | null, origem: string): Map<string, { tipo: string; alvo: string }> {
+export function relacoes(xml: string | null, origem: string): Map<string, { tipo: string; alvo: string }> {
   const m = new Map<string, { tipo: string; alvo: string }>();
   for (const r of els(xml ?? "", "Relationship")) {
     m.set(attr(r, "Id") ?? "", { tipo: attr(r, "Type") ?? "", alvo: resolverCaminho(origem, attr(r, "Target") ?? "") });
