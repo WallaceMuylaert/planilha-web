@@ -227,3 +227,97 @@ describe("xlsb", () => {
     expect(volta.abas[0]!.celulas.get("0,1")?.texto).toBe("1,5x");
   });
 });
+
+// ---- fórmulas: ptgs montados à mão (o SheetJS não grava fórmulas no .xlsb)
+const ref = (l: number, c: number, rel = true): number[] => [...u32(l), ...u16(c | (rel ? 0xc000 : 0))];
+const area = (l1: number, c1: number, l2: number, c2: number): number[] => [...u32(l1), ...u32(l2), ...u16(c1 | 0xc000), ...u16(c2 | 0xc000)];
+const comFormula = (tipo: number, l: number, c: number, valor: number[], rgce: number[]): number[] => rec(tipo, [...u32(c), ...u32(0), ...valor, ...u16(0), ...u32(rgce.length), ...rgce, ...u32(0)]);
+const fNum = (c: number, v: number, rgce: number[]): number[] => comFormula(0x09, 0, c, f64(v), rgce);
+
+function xlsbComFormulas(linhas: number[][], extras: number[][] = []): Uint8Array {
+  const workbook = [
+    ...rec(0x83, []), ...rec(0x8f, []),
+    ...rec(0x9c, [...u32(0), ...u32(1), ...wide("rId1"), ...wide("Dados")]),
+    ...rec(0x9c, [...u32(0), ...u32(2), ...wide("rId2"), ...wide("Minha aba")]),
+    ...rec(0x90, []),
+    ...rec(0x165, []), // supbook interno
+    ...rec(0x16a, [...u32(2), ...u32(0), ...u32(0), ...u32(0), ...u32(0), ...u32(1), ...u32(1)]), // ixti 0 = Dados, 1 = Minha aba
+    ...rec(0x84, []),
+  ];
+  const aba1 = [...rec(0x81, []), ...rec(0x91, []), ...linhas.flat(), ...extras.flat(), ...rec(0x92, []), ...rec(0x82, [])];
+  const aba2 = [...rec(0x81, []), ...rec(0x91, []), ...rec(0x00, [...u32(0), ...u32(0), ...u16(300), ...u16(0), ...u32(0), 0]), ...rec(0x05, [...u32(0), ...u32(0), ...f64(9)]), ...rec(0x92, []), ...rec(0x82, [])];
+  const rels = `<Relationships><Relationship Id="rId1" Target="worksheets/sheet1.bin"/><Relationship Id="rId2" Target="worksheets/sheet2.bin"/></Relationships>`;
+  return zipSync({
+    "xl/workbook.bin": new Uint8Array(workbook),
+    "xl/_rels/workbook.bin.rels": strToU8(rels),
+    "xl/worksheets/sheet1.bin": new Uint8Array(aba1),
+    "xl/worksheets/sheet2.bin": new Uint8Array(aba2),
+  });
+}
+const linhaF = (rw: number): number[] => rec(0x00, [...u32(rw), ...u32(0), ...u16(300), ...u16(0), ...u32(0), 0]);
+const num = (c: number, n: number): number[] => rec(0x05, [...u32(c), ...u32(0), ...f64(n)]);
+const funcVar = (n: number, idx: number): number[] => [0x42, n, ...u16(idx)];
+
+describe("xlsb: fórmulas", () => {
+  const f = (p: ReturnType<typeof lerXlsb>, l: number, c: number) => p.abas[0]!.celulas.get(`${l},${c}`)?.formula;
+  it("operadores, referências relativas e absolutas, função, intervalo e outra aba", () => {
+    const p = lerXlsb(xlsbComFormulas([
+      linhaF(0), num(0, 5), num(1, 7),
+      fNum(2, 19, [0x44, ...ref(0, 0), 0x44, ...ref(0, 1), 0x1e, ...u16(2), 0x05, 0x03]), // A1+B1*2
+      fNum(3, 12, [0x45, ...area(0, 0, 0, 1), ...funcVar(1, 4)]), // SUM(A1:B1)
+      fNum(4, 9, [0x44, ...ref(0, 0, false), 0x44, ...ref(0, 1), 0x13, 0x08]), // $A$1&-B1
+      fNum(5, 9, [0x3a, ...u16(1), ...ref(0, 0), 0x15]), // ('Minha aba'!A1)
+      fNum(6, 3, [0x3b, ...u16(0), ...area(0, 0, 4, 1), 0x1e, ...u16(2), 0x1e, ...u16(0), ...funcVar(3, 102)]), // VLOOKUP no meio dos args
+    ]));
+    expect(f(p, 0, 2)).toBe("A1+B1*2");
+    expect(f(p, 0, 3)).toBe("SUM(A1:B1)");
+    expect(f(p, 0, 4)).toBe("$A$1&-B1");
+    expect(f(p, 0, 5)).toBe("('Minha aba'!A1)");
+    expect(f(p, 0, 6)).toBe("VLOOKUP(Dados!A1:B5,2,0)");
+    expect(p.abas[0]!.celulas.get("0,2")?.valor).toBe(19); // o valor salvo continua
+  });
+  it("texto, lógicos, erro, IF com os saltos do Excel e SUM do atalho", () => {
+    const p = lerXlsb(xlsbComFormulas([
+      linhaF(0),
+      fNum(0, 1, [0x44, ...ref(0, 3), 0x1e, ...u16(3), 0x0d, 0x19, 0x02, ...u16(10), 0x17, ...u16(3), ..."sim".split("").flatMap((c) => u16(c.charCodeAt(0))), 0x19, 0x08, ...u16(5), 0x17, ...u16(3), ..."\"ab".split("").flatMap((c) => u16(c.charCodeAt(0))), 0x19, 0x08, ...u16(0), ...funcVar(3, 1)]),
+      fNum(1, 2, [0x45, ...area(0, 0, 3, 0), 0x19, 0x10, ...u16(0)]), // atalho de soma
+      fNum(2, 1, [0x1d, 1, 0x1c, 0x07, 0x16, ...funcVar(3, 36)]), // AND(TRUE,#DIV/0!,)
+    ]));
+    expect(f(p, 0, 0)).toBe(`IF(D1>3,"sim","""ab")`);
+    expect(f(p, 0, 1)).toBe("SUM(A1:A4)");
+    expect(f(p, 0, 2)).toBe("AND(TRUE,#DIV/0!,)");
+  });
+  it("fórmula compartilhada: cada célula recebe a fórmula deslocada", () => {
+    const p = lerXlsb(xlsbComFormulas(
+      [
+        linhaF(0), num(0, 1), fNum(2, 2, [0x01, ...u32(0)]), // PtgExp
+        rec(0x1ab, [...u32(0), ...u32(2), ...u32(2), ...u32(2), ...u32(11), 0x2c, ...u32(0), ...u16(0xfffe), 0x1e, ...u16(2), 0x05]), // C1:C3 = (2 colunas à esquerda)*2
+        linhaF(1), num(0, 2), fNum(2, 4, [0x01, ...u32(1)]),
+        linhaF(2), num(0, 3), fNum(2, 6, [0x01, ...u32(2)]),
+      ],
+    ));
+    expect(f(p, 0, 2)).toBe("A1*2");
+    expect(f(p, 1, 2)).toBe("A2*2");
+    expect(f(p, 2, 2)).toBe("A3*2");
+  });
+  it("o que não conhecemos (nome, função fora da tabela, matriz) fica só com o valor", () => {
+    const p = lerXlsb(xlsbComFormulas([
+      linhaF(0),
+      fNum(0, 1, [0x43, ...u32(1)]), // nome definido
+      fNum(1, 2, [0x44, ...ref(0, 0), ...funcVar(1, 9999)]), // função desconhecida
+      fNum(2, 3, [0x20, 0, 0, 0, 0, 0, 0, 0, 0]), // matriz literal
+      fNum(3, 4, [0x44, ...ref(0, 0), 0x03]), // pilha incompleta
+      fNum(4, 5, [0x3a, ...u16(7), ...ref(0, 0)]), // referência externa inexistente
+    ]));
+    for (let c = 0; c < 5; c++) {
+      expect(f(p, 0, c)).toBeUndefined();
+      expect(p.abas[0]!.celulas.get(`0,${c}`)?.valor).toBe(c + 1);
+    }
+  });
+  it("a fórmula lida recalcula no visualizador: o valor bate com o do arquivo", async () => {
+    const { recalcular } = await import("../src/formulas");
+    const p = lerXlsb(xlsbComFormulas([linhaF(0), num(0, 5), num(1, 7), fNum(2, 19, [0x44, ...ref(0, 0), 0x44, ...ref(0, 1), 0x1e, ...u16(2), 0x05, 0x03])]));
+    recalcular(p);
+    expect(p.abas[0]!.celulas.get("0,2")?.valor).toBe(19);
+  });
+});

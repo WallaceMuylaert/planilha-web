@@ -1,17 +1,18 @@
 import { strFromU8, unzipSync } from "fflate";
 import { Construtor } from "./construir";
 import { lerTema, resolverCor, type CorXml } from "./cores";
-import { LIMITE_DE_CELULAS, type Borda, type Estilo, type Planilha, type Valor } from "./model";
+import { LIMITE_DE_CELULAS, type Borda, type Celula, type Estilo, type Planilha, type Valor } from "./model";
 import { FORMATOS_EMBUTIDOS, PT_BR, type Regiao } from "./numfmt";
 import { attr, els } from "./xml";
 import { BORDAS, ERROS, HORIZ, rk } from "./xls";
 import { larguraPx } from "./xlsx";
+import { decodificarFormula } from "./xlsbformula";
 
 /**
  * Leitor de .xlsb (pasta de trabalho binária do Excel, BIFF12 dentro de um zip).
  * Lê valores, formatos, fontes, cores (inclusive do tema), preenchimentos, bordas, mesclagens, larguras, alturas,
- * linhas e colunas ocultas, abas ocultas e painéis congelados. Fórmulas vêm só com o resultado salvo
- * (como no .xls). Gráficos, imagens, links e formatação condicional ainda não são lidos.
+ * linhas e colunas ocultas, abas ocultas e painéis congelados. Fórmulas simples (operadores, referências, funções comuns, outras abas, compartilhadas) viram texto;
+ * as que usam nomes, matrizes literais ou funções fora da tabela ficam só com o resultado salvo. Gráficos, imagens, links e formatação condicional ainda não são lidos.
  */
 
 export interface OpcoesXlsb {
@@ -90,14 +91,22 @@ export function lerXlsb(bytes: Uint8Array, opcoes: OpcoesXlsb = {}): Planilha {
   }
   const abas: Array<{ nome: string; alvo: string; oculta: "hidden" | "veryHidden" | undefined }> = [];
   let base1904 = false;
+  const todasAbas: string[] = []; // todas as folhas, inclusive de gráfico: o índice das referências conta todas
+  const supInterna: boolean[] = [];
+  const xtis: Array<{ sup: number; a: number; b: number }> = [];
   for (const r of registros(wb)) {
     const d = visao(r);
     if (r.tipo === 0x99 && r.dados.length >= 4) base1904 = (d.getUint32(0, true) & 1) !== 0;
-    else if (r.tipo === 0x9c && r.dados.length >= 8) {
+    else if (r.tipo === 0x163 || r.tipo === 0x165 || r.tipo === 0x166 || r.tipo === 0x29b) supInterna.push(r.tipo === 0x165 || r.tipo === 0x166);
+    else if (r.tipo === 0x16a && r.dados.length >= 4) {
+      const n = d.getUint32(0, true);
+      for (let i = 0; i < n && 4 + i * 12 + 12 <= r.dados.length; i++) xtis.push({ sup: d.getUint32(4 + i * 12, true), a: d.getInt32(8 + i * 12, true), b: d.getInt32(12 + i * 12, true) });
+    } else if (r.tipo === 0x9c && r.dados.length >= 8) {
       const estado = d.getUint32(0, true);
       const rel = textoLargo(d, 8);
       const nome = textoLargo(d, rel.fim).t;
       const alvo = rels.get(rel.t) ?? "";
+      todasAbas.push(nome);
       // abas de gráfico e de macro não têm células
       if (/^worksheets\//.test(alvo)) abas.push({ nome, alvo, oculta: estado === 1 ? "hidden" : estado === 2 ? "veryHidden" : undefined });
     }
@@ -198,6 +207,13 @@ export function lerXlsb(bytes: Uint8Array, opcoes: OpcoesXlsb = {}): Planilha {
     return e;
   };
 
+  /** Nome da aba de uma referência externa (BrtExternSheet); null se for de outra pasta de trabalho. */
+  const nomeDaRef = (i: number): string | null => {
+    const x = xtis[i];
+    if (!x || !supInterna[x.sup] || x.a !== x.b) return null;
+    return todasAbas[x.a] ?? null;
+  };
+
   // ---- planilhas
   let total = 0;
   for (const info of abas) {
@@ -208,15 +224,25 @@ export function lerXlsb(bytes: Uint8Array, opcoes: OpcoesXlsb = {}): Planilha {
     let linha = 0;
     let ultimaColuna = -1;
     let linhaOculta = false;
-    const pôr = (c: number, estilo: number, valor: Valor, erro = false): void => {
+    const pôr = (c: number, estilo: number, valor: Valor, erro = false): Celula | undefined => {
       ultimaColuna = c;
       if (++total > maxCelulas) {
         aba.cortada = true;
-        return;
+        return undefined;
       }
       const est = estiloDoXf(estilo & 0xffffff);
       const v = typeof valor === "number" && base1904 && /[dmy]/i.test(b.planilha.estilos[est]?.formato.replace(/"[^"]*"|\[[^\]]*\]/g, "") ?? "") ? valor + 1462 : valor;
-      b.celula(aba, linha, c, v, est, erro ? { erro: true } : {});
+      return b.celula(aba, linha, c, v, est, erro ? { erro: true } : {});
+    };
+    const pendentes: Array<{ l: number; c: number; cel: Celula }> = [];
+    const compartilhadas: Array<{ l1: number; l2: number; c1: number; c2: number; rgce: Uint8Array }> = [];
+    const comFormula = (cel: Celula | undefined, l: number, c: number, rgce: Uint8Array): void => {
+      if (!cel) return;
+      if (rgce[0] === 0x01) pendentes.push({ l, c, cel });
+      else {
+        const f = decodificarFormula(rgce, { aba: nomeDaRef, l, c });
+        if (f) cel.formula = f;
+      }
     };
     for (const r of registros(dadosDaAba)) {
       const d = visao(r);
@@ -242,10 +268,32 @@ export function lerXlsb(bytes: Uint8Array, opcoes: OpcoesXlsb = {}): Planilha {
         case 0x06: if (n >= 12) pôr(d.getUint32(0, true), d.getUint32(4, true), textoLargo(d, 8).t); break;
         case 0x07: if (n >= 12) pôr(d.getUint32(0, true), d.getUint32(4, true), sst[d.getUint32(8, true)] ?? ""); break;
         // fórmulas: só o resultado salvo
-        case 0x08: if (n >= 12) pôr(d.getUint32(0, true), d.getUint32(4, true), textoLargo(d, 8).t); break;
-        case 0x09: if (n >= 16) pôr(d.getUint32(0, true), d.getUint32(4, true), d.getFloat64(8, true)); break;
-        case 0x0a: if (n >= 9) pôr(d.getUint32(0, true), d.getUint32(4, true), d.getUint8(8) === 1); break;
-        case 0x0b: if (n >= 9) pôr(d.getUint32(0, true), d.getUint32(4, true), ERROS[d.getUint8(8)] ?? "#N/A", true); break;
+        case 0x08: if (n >= 12) { // texto: depois do valor vêm bandeiras (2), tamanho da fórmula (4) e a fórmula
+          const c = d.getUint32(0, true);
+          const t = textoLargo(d, 8);
+          const cel = pôr(c, d.getUint32(4, true), t.t);
+          if (t.fim + 6 <= n) { const cce = d.getUint32(t.fim + 2, true); if (t.fim + 6 + cce <= n) comFormula(cel, linha, c, r.dados.subarray(t.fim + 6, t.fim + 6 + cce)); }
+          break;
+        }
+        case 0x09: if (n >= 22) {
+          const c = d.getUint32(0, true);
+          const cel = pôr(c, d.getUint32(4, true), d.getFloat64(8, true));
+          const cce = d.getUint32(18, true);
+          if (22 + cce <= n) comFormula(cel, linha, c, r.dados.subarray(22, 22 + cce));
+          break;
+        }
+        case 0x0a: case 0x0b: if (n >= 15) {
+          const c = d.getUint32(0, true);
+          const cel = r.tipo === 0x0a ? pôr(c, d.getUint32(4, true), d.getUint8(8) === 1) : pôr(c, d.getUint32(4, true), ERROS[d.getUint8(8)] ?? "#N/A", true);
+          const cce = d.getUint32(11, true);
+          if (15 + cce <= n) comFormula(cel, linha, c, r.dados.subarray(15, 15 + cce));
+          break;
+        }
+        case 0x1ab: if (n >= 20) { // BrtShrFmla: intervalo (16) e a fórmula-modelo
+          const cce = d.getUint32(16, true);
+          if (20 + cce <= n) compartilhadas.push({ l1: d.getUint32(0, true), l2: d.getUint32(4, true), c1: d.getUint32(8, true), c2: d.getUint32(12, true), rgce: r.dados.subarray(20, 20 + cce) });
+          break;
+        }
         // versões "curtas": a coluna é a seguinte à da célula anterior da linha
         case 0x0c: if (n >= 4) { const e = xfs[d.getUint32(0, true) & 0xffffff]; if (e?.fundo || Object.keys(e?.bordas ?? {}).length) pôr(ultimaColuna + 1, d.getUint32(0, true), null); else ultimaColuna++; } break;
         case 0x0d: if (n >= 8) pôr(ultimaColuna + 1, d.getUint32(0, true), rk(d.getUint32(4, true))); break;
@@ -288,6 +336,13 @@ export function lerXlsb(bytes: Uint8Array, opcoes: OpcoesXlsb = {}): Planilha {
         }
         default: break;
       }
+    }
+    // células "como a de cima": usam a fórmula-modelo, deslocada para a própria posição
+    for (const p of pendentes) {
+      const m = compartilhadas.find((x) => p.l >= x.l1 && p.l <= x.l2 && p.c >= x.c1 && p.c <= x.c2);
+      if (!m) continue;
+      const f = decodificarFormula(m.rgce, { aba: nomeDaRef, l: p.l, c: p.c });
+      if (f) p.cel.formula = f;
     }
   }
   if (!b.planilha.abas.length) throw new Error("Nenhuma planilha neste .xlsb.");
