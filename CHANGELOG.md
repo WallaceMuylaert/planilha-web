@@ -1,0 +1,35 @@
+# Histórico de mudanças
+
+Segue [Versionamento Semântico](https://semver.org/lang/pt-BR/). Enquanto a versão começa com `0.`, a API pode mudar entre versões.
+
+## [Não publicada]
+
+### Novo
+
+- **Formatos:** abre `.xls` (Excel 97–2003), `.ods`, `.csv`/`.tsv`/`.txt`, HTML com tabela e Planilha XML 2003, além de `.xlsx`/`.xlsm`. O formato é descoberto pelo conteúdo. CSV e TSV são salvos de volta como CSV e TSV.
+- **Validação de dados:** lista (com seta ▼ e Alt+↓), número, data, hora, tamanho do texto e fórmula; mensagens de entrada e de erro.
+- **Tabelas** (Ctrl+T): estilos do Excel, linhas em faixas, linha de totais, filtro; gravadas como tabelas de verdade.
+- **Notas e links:** notas com balão e triângulo, links externos e internos (com bloqueio de `javascript:`, `file:` e `data:`); acompanham a linha ao classificar.
+- **Abas ocultas** (ocultar e reexibir); continuam no arquivo.
+- **Classificação personalizada** com até 3 critérios.
+- **Fórmulas:** de ~90 para 155 funções (data, estatística, financeiras, texto, informação); constantes de matriz (`{1,2;3,4}`); referências de tabela (`Tabela1[Coluna]`, `[@Coluna]`); prefixo `_xlfn.` do Excel; fórmulas compartilhadas.
+- **Impressão e PDF** (Ctrl+P): estilos, mesclagens, tabelas, condicional, gráficos e imagens; orientação, ajustar à largura, área de impressão e linhas repetidas, lidas e gravadas no `.xlsx`.
+- **Celular:** toque, rolar, segurar e arrastar para selecionar, pinça para o zoom.
+- **Leitor de tela:** anúncio da célula ativa.
+- **Faixa de ferramentas** com as guias Início, Inserir, Dados, Layout e Exibir.
+- **Gráficos** (colunas, barras, linhas, áreas, pizza e dispersão), **imagens** e **formatação condicional** (regras, escalas, barras, ícones).
+- **Fontes:** equivalentes gratuitas das fontes do Office e, com permissão, as fontes do computador.
+- **Tema escuro** e tela de carregamento personalizável.
+- **Desempenho:** recálculo só do que depende da célula editada (edição em 100 mil linhas: de ~460 ms para ~5 ms); leitura de arquivos grandes em Worker (a página não trava); limite de células de 500 mil para 2 milhões.
+
+### Corrigido
+
+- Células seguintes de uma fórmula compartilhada do Excel perdiam a fórmula.
+- Arquivos com mais de 500 mil células eram cortados sem aviso; agora aparece um aviso.
+- `CHAR(128)` e CSVs em Windows-1252 saíam errados no intervalo 128–159.
+- Lista de validação vinda de um intervalo (`=$A$1:$A$5`) era recusada.
+- Salvar apagava os dados das abas ocultas.
+
+## [0.1.0]
+
+Primeira versão: visualizador de `.xlsx` em canvas, edição básica, fórmulas, gráficos, salvar `.xlsx`.
