@@ -4,6 +4,18 @@ export type { ConfigImpressao } from "./model";
 import { chave } from "./model";
 import type { Efeito } from "./condicional";
 import { pilhaDeFonte } from "./fontes";
+import { ancoraDePosicao, posicaoAbsoluta } from "./grafico";
+
+/** Gráfico ou imagem já convertido em imagem, ancorado como na planilha (célula + deslocamento em px). */
+export interface ObjetoImpresso {
+  l: number;
+  c: number;
+  dx: number;
+  dy: number;
+  largura: number;
+  altura: number;
+  src: string;
+}
 
 const esc = (s: string): string =>
   s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
@@ -30,12 +42,20 @@ export function intervaloDeImpressao(aba: Aba, cfg: ConfigImpressao = {}): Inter
     if (m.l2 > l2 && l2 >= m.l1) l2 = m.l2;
     if (m.c2 > c2 && c2 >= m.c1) c2 = m.c2;
   }
+  // gráficos e imagens também contam como "usado" (como no Excel)
+  for (const o of [...(aba.graficos ?? []), ...(aba.imagens ?? [])]) {
+    const pos = posicaoAbsoluta(aba, o);
+    const fim = ancoraDePosicao(aba, pos.x + o.largura, pos.y + o.altura);
+    if (fim.l > l2) l2 = fim.l;
+    if (fim.c > c2) c2 = fim.c;
+  }
   return l2 < 0 ? null : { l1: 0, c1: 0, l2, c2 };
 }
 
 /** Página HTML completa para imprimir. `efeito` traz o que tabelas e formatação condicional mudam. */
 export function htmlDeImpressao(
   aba: Aba, estilos: Estilo[], cfg: ConfigImpressao = {}, efeito?: (l: number, c: number) => Efeito | null,
+  objetos: ObjetoImpresso[] = [],
 ): string {
   const r = intervaloDeImpressao(aba, cfg);
   const m = cfg.margens ?? { esq: 0.7, dir: 0.7, cima: 0.75, baixo: 0.75 };
@@ -125,5 +145,27 @@ thead{display:table-header-group}
   }
   const cols = colunas.map((c) => `<col style="width:${largura(c)}px">`).join("");
   const zoom = escala < 1 ? ` style="zoom:${escala.toFixed(4)}"` : "";
-  return `${cabeca}<table${zoom}><colgroup>${cols}</colgroup>${thead ? `<thead>${thead}</thead>` : ""}<tbody>${corpo}</tbody></table></body></html>`;
+
+  // gráficos e imagens: posição na área = posição na planilha menos a do canto da área
+  let flutuantes = "";
+  const altTotal = (de: number, ate: number): number => {
+    let h = 0;
+    for (let l = de; l <= ate; l++) if (!aba.ocultaLinhas.has(l)) h += aba.alturasLinhas.get(l) ?? aba.alturaPadrao;
+    return h;
+  };
+  const altCab = rep && (rep.l2 < r.l1 || rep.l1 > r.l2) ? altTotal(rep.l1, rep.l2) : 0;
+  const altArea = altTotal(r.l1, r.l2);
+  if (objetos.length) {
+    const canto = posicaoAbsoluta(aba, { l: r.l1, c: r.c1, dx: 0, dy: 0 });
+    for (const o of objetos) {
+      const pos = posicaoAbsoluta(aba, o);
+      const x = pos.x - canto.x;
+      const y = pos.y - canto.y + altCab;
+      if (x + o.largura <= 0 || y + o.altura <= 0 || x >= total || y >= altArea + altCab) continue;
+      flutuantes += `<img alt="" src="${esc(o.src)}" style="position:absolute;left:${Math.round(x)}px;top:${Math.round(y)}px;width:${Math.round(o.largura)}px;height:${Math.round(o.altura)}px">`;
+    }
+  }
+  const tabela = `<table><colgroup>${cols}</colgroup>${thead ? `<thead>${thead}</thead>` : ""}<tbody>${corpo}</tbody></table>`;
+  const envolta = flutuantes ? `<div style="position:relative;width:${total}px;overflow:hidden">${tabela}${flutuantes}</div>` : tabela;
+  return `${cabeca}<div${zoom}>${envolta}</div></body></html>`;
 }

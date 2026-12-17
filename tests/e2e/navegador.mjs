@@ -832,6 +832,24 @@ console.log("Imprimir / PDF");
   ok((html.match(/<tr/g) ?? []).length === 2, "só as 2 linhas da área de impressão");
   const botao = await p.getByRole("button", { name: "Imprimir", exact: true }).count();
   ok(botao === 1, "botão Imprimir na guia Layout");
+  // gráfico: sai como imagem na impressão
+  await p.keyboard.press("Escape");
+  await p.evaluate(() => window.__v.configurarImpressao("limparArea")); // sem área: imprime tudo o que foi usado
+  const dados = [["Mês", "A", "B"], ["jan", 1, 2], ["fev", 3, 4], ["mar", 5, 6]];
+  for (let i = 0; i < dados.length; i++) for (let j = 0; j < 3; j++) await p.evaluate(([l, c, t]) => window.__v.definirCelula(l, c, String(t)), [25 + i, j, dados[i][j]]);
+  const semGrafico = await p.evaluate(() => window.__v.planilha.abas[0].graficos?.length ?? 0);
+  await clicar(p, 25, 0);
+  await p.keyboard.down("Shift");
+  await clicar(p, 28, 2);
+  await p.keyboard.up("Shift");
+  await p.getByRole("button", { name: "Inserir", exact: true }).first().click();
+  await p.getByRole("button", { name: "Colunas" }).click();
+  ok((await p.evaluate(() => window.__v.planilha.abas[0].graficos?.length ?? 0)) === semGrafico + 1, "gráfico criado");
+  await p.evaluate(() => { window.__impressoes.length = 0; });
+  await p.keyboard.press("Control+p");
+  await p.waitForFunction(() => window.__impressoes.length > 0, null, { timeout: 5000 });
+  const html2 = await p.evaluate(() => window.__impressoes[0]);
+  ok(/<img [^>]*src="data:image\/png;base64,/.test(html2), "o gráfico sai na impressão como imagem");
   ok(p.erros.length === 0, `sem erros no console ${p.erros.join(" | ")}`);
   await p.close();
 }

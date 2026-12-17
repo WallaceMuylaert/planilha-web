@@ -12,7 +12,7 @@ import { localizar, mudancasSubstituir, type OpcoesBusca, type Posicionada } fro
 import { formatoDeGravacao, lerArquivo } from "./arquivo";
 import { escreverCsv } from "./csv";
 import { destinoLocal, urlSegura } from "./notas";
-import { htmlDeImpressao } from "./impressao";
+import { htmlDeImpressao, type ObjetoImpresso } from "./impressao";
 import { efeitoDaTabela, nomeDeTabelaLivre, tabelaEm } from "./tabela";
 import { mensagemDeErro, opcoesDaLista, validacaoDaCelula, valorValido } from "./validacao";
 import { criarAvaliador, type Avaliador, type Efeito } from "./condicional";
@@ -2928,12 +2928,42 @@ export class VisualizadorPlanilha {
     };
   }
 
+  /** Gráficos (desenhados em claro, em canvas) e imagens da aba, prontos como `<img>` para a impressão. */
+  #objetosParaImprimir(aba: Aba, p: Planilha): ObjetoImpresso[] {
+    const saida: ObjetoImpresso[] = [];
+    const cores = { fundo: "#ffffff", texto: "#222222", grade: "#dddddd", borda: "#cccccc" };
+    const fmt = (n: number): string => String(Math.round(n * 100) / 100).replace(".", this.#regiao.decimal);
+    for (const g of objetosDe(aba)) {
+      try {
+        if (g.tipo === "imagem") {
+          if (!/^image\/(png|jpe?g|gif|webp|bmp|svg\+xml)$/.test(g.mime)) continue;
+          let bin = "";
+          for (let i = 0; i < g.dados.length; i += 0x8000) bin += String.fromCharCode(...g.dados.subarray(i, i + 0x8000));
+          saida.push({ l: g.l, c: g.c, dx: g.dx, dy: g.dy, largura: g.largura, altura: g.altura, src: `data:${g.mime};base64,${btoa(bin)}` });
+          continue;
+        }
+        const tela = document.createElement("canvas");
+        const k = 2; // 2x para sair nítido no papel
+        tela.width = Math.max(1, Math.round(g.largura * k));
+        tela.height = Math.max(1, Math.round(g.altura * k));
+        const cx = tela.getContext("2d");
+        if (!cx) continue;
+        cx.scale(k, k);
+        desenharGrafico(cx, g, dadosDoGrafico(p, this.#abaAtual, g), { x: 0, y: 0, w: g.largura, h: g.altura }, cores, fmt);
+        saida.push({ l: g.l, c: g.c, dx: g.dx, dy: g.dy, largura: g.largura, altura: g.altura, src: tela.toDataURL("image/png") });
+      } catch {
+        // um gráfico que não desenha não impede a impressão do resto
+      }
+    }
+    return saida;
+  }
+
   /** Imprime a aba atual (ou a área de impressão). No diálogo do navegador dá para escolher "Salvar como PDF". */
   imprimir(): void {
     const aba = this.#aba;
     const p = this.#planilha;
     if (!aba || !p) return;
-    const html = htmlDeImpressao(aba, p.estilos, aba.impressao ?? {}, this.#criarEfeito(aba, p.estilos));
+    const html = htmlDeImpressao(aba, p.estilos, aba.impressao ?? {}, this.#criarEfeito(aba, p.estilos), this.#objetosParaImprimir(aba, p));
     const quadro = document.createElement("iframe");
     quadro.setAttribute("aria-hidden", "true");
     quadro.title = "Impressão";

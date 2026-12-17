@@ -77,6 +77,13 @@ export interface Mudanca {
   chave: string;
   antes: Celula | undefined;
   depois: Celula | undefined;
+  /** Nota e link que acompanham a célula (na classificação eles vão junto com a linha). */
+  anexos?: { antes: Anexos; depois: Anexos } | undefined;
+}
+
+export interface Anexos {
+  nota?: Comentario | undefined;
+  link?: Link | undefined;
 }
 
 export interface Comando {
@@ -107,9 +114,16 @@ function recontar(aba: Aba, chaves: Iterable<string>): void {
   aba.colunas = Math.max(aba.colunas, c);
 }
 
-function gravar(m: Mudanca, cel: Celula | undefined): void {
+function gravar(m: Mudanca, cel: Celula | undefined, anexos?: Anexos): void {
   if (cel) m.aba.celulas.set(m.chave, cel);
   else m.aba.celulas.delete(m.chave);
+  if (!anexos) return;
+  const guardar = <T>(mapa: Map<string, T> | undefined, v: T | undefined): void => {
+    if (v) mapa?.set(m.chave, v);
+    else mapa?.delete(m.chave);
+  };
+  if (anexos.nota || m.aba.comentarios) guardar((m.aba.comentarios ??= new Map()), anexos.nota);
+  if (anexos.link || m.aba.links) guardar((m.aba.links ??= new Map()), anexos.link);
 }
 
 /** Comando que aplica (e desfaz) um lote de mudanças de célula. */
@@ -117,13 +131,13 @@ export function comandoCelulas(rotulo: string, mudancas: Mudanca[]): Comando {
   return {
     rotulo,
     fazer() {
-      for (const m of mudancas) gravar(m, m.depois);
+      for (const m of mudancas) gravar(m, m.depois, m.anexos?.depois);
       const porAba = new Map<Aba, string[]>();
       for (const m of mudancas) if (m.depois) (porAba.get(m.aba) ?? porAba.set(m.aba, []).get(m.aba)!).push(m.chave);
       for (const [aba, chaves] of porAba) recontar(aba, chaves);
     },
     desfazer() {
-      for (const m of [...mudancas].reverse()) gravar(m, m.antes);
+      for (const m of [...mudancas].reverse()) gravar(m, m.antes, m.anexos?.antes);
     },
   };
 }
@@ -258,7 +272,16 @@ export function mudancasOrdenarPor(aba: Aba, i: Intervalo, niveis: NivelOrdem[])
     const l = i.l1 + n;
     o.cels.forEach((cel, j) => {
       const c = i.c1 + j;
-      if (aba.celulas.get(chave(l, c)) !== cel) m.push(mudanca(aba, l, c, cel));
+      const aqui = chave(l, c);
+      const de = chave(o.de, c);
+      const antes: Anexos = { nota: aba.comentarios?.get(aqui), link: aba.links?.get(aqui) };
+      const depois: Anexos = { nota: aba.comentarios?.get(de), link: aba.links?.get(de) };
+      const anexoMudou = antes.nota !== depois.nota || antes.link !== depois.link;
+      if (aba.celulas.get(aqui) !== cel || anexoMudou) {
+        const mu = mudanca(aba, l, c, cel);
+        if (anexoMudou) mu.anexos = { antes, depois };
+        m.push(mu);
+      }
     });
   });
   return m;

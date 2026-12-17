@@ -73,4 +73,19 @@ describe("impressão", () => {
     const aba = { ...p.abas[1]!, celulas: new Map() };
     expect(htmlDeImpressao(aba, p.estilos)).toContain("</body>");
   });
+
+  it("gráficos e imagens entram posicionados em relação ao canto da área, e os de fora ficam de fora", () => {
+    const p = ler();
+    const aba = p.abas[0]!;
+    aba.impressao = undefined;
+    const base = { dx: 5, dy: 7, largura: 100, altura: 50, src: "data:image/png;base64,AAAA" };
+    const html = htmlDeImpressao(aba, p.estilos, { area: { l1: 2, c1: 1, l2: 10, c2: 3 } }, undefined, [
+      { l: 3, c: 2, ...base }, // dentro: 1 coluna e 1 linha depois do canto da área
+      { l: 30, c: 0, ...base }, // abaixo da área
+    ]);
+    expect((html.match(/<img /g) ?? []).length).toBe(1);
+    const x = aba.larguraPadrao + 5;
+    const y = aba.alturaPadrao + 7;
+    expect(html).toContain(`left:${x}px;top:${y}px;width:100px;height:50px`);
+  });
 });

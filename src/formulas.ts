@@ -1,5 +1,6 @@
 import { dataDeSerial, serialDeAgora, serialDeData } from "./datas";
-import { chave, type Aba, type Celula, type Planilha } from "./model";
+import { chave, type Aba, type Celula, type Planilha, type Tabela } from "./model";
+import { nomesDasColunas } from "./tabela";
 import { formatarValor, PT_BR, type Regiao } from "./numfmt";
 import { colunaParaIndice, indiceParaColuna } from "./xlsx";
 
@@ -75,6 +76,9 @@ export type Nodo =
   | { t: "pct"; x: Nodo }
   | { t: "bin"; op: string; a: Nodo; b: Nodo }
   | { t: "fn"; nome: string; args: Nodo[] }
+  | { t: "matriz"; v: Array<Array<number | string | boolean | { erro: string }>> }
+  /** Referência estruturada: Tabela1[Coluna], Tabela1[[#This Row],[Coluna]], [@Coluna]... `nome` null = a tabela onde a fórmula está. */
+  | { t: "tabelaRef"; nome: string | null; esp: string[]; cols: [string, string] | null }
   | { t: "vazio" };
 
 export class ErroDeSintaxe extends Error {}
@@ -167,6 +171,188 @@ function parseArgs(l: Leitor): Nodo[] {
   }
 }
 
+/**
+ * Constante de matriz: {1,2;3,4}. No arquivo, "," separa colunas e ";" linhas.
+ * Na tela em português (decimal ","), "\\" separa colunas e ";" linhas, como no Excel.
+ */
+function parseMatriz(l: Leitor): Nodo {
+  const sepCol = l.modo.decimal === "," ? "\\" : ",";
+  const linhas: Array<Array<number | string | boolean | { erro: string }>> = [[]];
+  l.i++; // {
+  for (;;) {
+    l.esp();
+    const el = parseUnario(l);
+    const v = valorConstante(el);
+    if (v === undefined) throw new ErroDeSintaxe("Constante de matriz só aceita números, textos, VERDADEIRO/FALSO e erros");
+    linhas[linhas.length - 1]!.push(v);
+    l.esp();
+    const c = l.prox();
+    if (c === sepCol) l.i++;
+    else if (c === ";") {
+      l.i++;
+      linhas.push([]);
+    } else if (c === "}") {
+      l.i++;
+      break;
+    } else throw new ErroDeSintaxe(`Esperava ${sepCol}, ; ou } na posição ${l.i}`);
+  }
+  const n = linhas[0]!.length;
+  if (linhas.some((x) => x.length !== n)) throw new ErroDeSintaxe("As linhas da matriz têm tamanhos diferentes");
+  return { t: "matriz", v: linhas };
+}
+
+function valorConstante(n: Nodo): number | string | boolean | { erro: string } | undefined {
+  if (n.t === "num" || n.t === "str" || n.t === "bool") return n.v;
+  if (n.t === "err") return { erro: n.v };
+  if (n.t === "un" && n.x.t === "num") return n.op === "-" ? -n.x.v : n.x.v;
+  return undefined;
+}
+
+// ---- referências estruturadas (tabelas)
+
+const ESPECIAIS: Record<string, string> = {
+  "#all": "#all", "#todos": "#all",
+  "#data": "#data", "#dados": "#data",
+  "#headers": "#headers", "#cabeçalhos": "#headers", "#cabecalhos": "#headers",
+  "#totals": "#totals", "#totais": "#totals",
+  "#this row": "#this row", "#esta linha": "#this row",
+};
+const NOME_DO_ESPECIAL: Record<string, string> = { "#all": "#All", "#data": "#Data", "#headers": "#Headers", "#totals": "#Totals", "#this row": "#This Row" };
+
+/** Lê "[...]" da posição atual (com ' escapando [ ] # '), devolvendo o miolo sem escapes tratados. */
+function lerColchetes(l: Leitor): string {
+  let prof = 0;
+  const ini = l.i;
+  for (let j = l.i; j < l.s.length; j++) {
+    const ch = l.s[j];
+    if (ch === "'") {
+      j++;
+      continue;
+    }
+    if (ch === "[") prof++;
+    else if (ch === "]" && --prof === 0) {
+      l.i = j + 1;
+      return l.s.slice(ini + 1, j);
+    }
+  }
+  throw new ErroDeSintaxe("Falta ] na referência da tabela");
+}
+const desescapar = (t: string): string => t.replace(/'(.)/g, "$1");
+const dividirNoTopo = (t: string): string[] => {
+  const out: string[] = [];
+  let prof = 0;
+  let atual = "";
+  for (let j = 0; j < t.length; j++) {
+    const ch = t[j]!;
+    if (ch === "'") {
+      atual += ch + (t[++j] ?? "");
+      continue;
+    }
+    if (ch === "[") prof++;
+    if (ch === "]") prof--;
+    if (prof === 0 && (ch === "," || ch === ";")) {
+      out.push(atual);
+      atual = "";
+    } else atual += ch;
+  }
+  out.push(atual);
+  return out.map((x) => x.trim());
+};
+
+function parseTabelaRef(l: Leitor, nome: string | null): Nodo {
+  const miolo = lerColchetes(l);
+  const esp: string[] = [];
+  let cols: [string, string] | null = null;
+  const parte = (txt: string): void => {
+    let t = txt.trim();
+    if (t.startsWith("[") && t.endsWith("]")) t = t.slice(1, -1);
+    const e = ESPECIAIS[t.toLowerCase()];
+    if (e) esp.push(e);
+    else cols = [desescapar(t), desescapar(t)];
+  };
+  if (miolo.startsWith("@")) {
+    esp.push("#this row");
+    const resto = miolo.slice(1).trim();
+    if (resto) parte(resto);
+  } else if (miolo.startsWith("[")) {
+    for (const x of dividirNoTopo(miolo)) {
+      // [Col1]:[Col2] = várias colunas
+      const par = /^\[((?:[^\]']|'.)*)\]:\[((?:[^\]']|'.)*)\]$/.exec(x);
+      if (par) cols = [desescapar(par[1]!), desescapar(par[2]!)];
+      else parte(x);
+    }
+  } else parte(miolo);
+  return { t: "tabelaRef", nome, esp, cols };
+}
+
+function textoTabelaRef(n: Extract<Nodo, { t: "tabelaRef" }>, sep: string): string {
+  const esc = (x: string): string => x.replace(/([[\]#'])/g, "'$1");
+  const col = n.cols ? (n.cols[0] === n.cols[1] ? `[${esc(n.cols[0])}]` : `[${esc(n.cols[0])}]:[${esc(n.cols[1])}]`) : "";
+  const esps = n.esp.map((e) => `[${NOME_DO_ESPECIAL[e]}]`);
+  const partes = [...esps, ...(col ? [col] : [])];
+  const nome = n.nome ?? "";
+  if (partes.length === 1 && !n.cols?.[0].includes(":") && (esps.length === 1 || n.cols![0] === n.cols![1])) return `${nome}${partes[0]}`;
+  return `${nome}[${partes.join(sep)}]`;
+}
+
+/** Troca a referência estruturada pelo intervalo real. `ctx.l`/`ctx.c` dizem onde a fórmula está. */
+function resolverTabelaRef(n: Extract<Nodo, { t: "tabelaRef" }>, c: Contexto): Nodo {
+  let achada: { t: Tabela; ai: number } | null = null;
+  if (n.nome === null) {
+    const aba = c.p.abas[c.aba];
+    const t = aba?.tabelas?.find((x) => c.l !== undefined && c.c !== undefined && c.l >= x.intervalo.l1 && c.l <= x.intervalo.l2 && c.c >= x.intervalo.c1 && c.c <= x.intervalo.c2);
+    if (t) achada = { t, ai: c.aba };
+  } else {
+    const alvo = n.nome.toLowerCase();
+    c.p.abas.forEach((aba, ai) => {
+      const t = aba.tabelas?.find((x) => x.nome.toLowerCase() === alvo);
+      if (t && !achada) achada = { t, ai };
+    });
+  }
+  if (!achada) return { t: "err", v: "#REF!" };
+  const { t, ai } = achada as { t: Tabela; ai: number };
+  const aba = c.p.abas[ai]!;
+  const r = t.intervalo;
+  const primeiraDados = r.l1 + (t.cabecalho ? 1 : 0);
+  const ultimaDados = r.l2 - (t.totais ? 1 : 0);
+  let c1 = r.c1;
+  let c2 = r.c2;
+  if (n.cols) {
+    const nomes = nomesDasColunas(aba, t).map((x) => x.toLowerCase());
+    const i = nomes.indexOf(n.cols[0].toLowerCase());
+    const j = nomes.indexOf(n.cols[1].toLowerCase());
+    if (i < 0 || j < 0) return { t: "err", v: "#REF!" };
+    c1 = r.c1 + Math.min(i, j);
+    c2 = r.c1 + Math.max(i, j);
+  }
+  let l1: number;
+  let l2: number;
+  const tem = (e: string): boolean => n.esp.includes(e);
+  if (tem("#this row")) {
+    if (c.l === undefined || ai !== c.aba || c.l < primeiraDados || c.l > ultimaDados) return { t: "err", v: "#VALUE!" };
+    l1 = l2 = c.l;
+  } else if (tem("#all")) {
+    l1 = r.l1;
+    l2 = r.l2;
+  } else if (n.esp.length === 0 || (n.esp.length === 1 && tem("#data"))) {
+    l1 = primeiraDados;
+    l2 = ultimaDados;
+  } else {
+    const ls: number[] = [];
+    if (tem("#headers") && t.cabecalho) ls.push(r.l1);
+    if (tem("#data")) ls.push(primeiraDados, ultimaDados);
+    if (tem("#totals") && t.totais) ls.push(r.l2);
+    if (!ls.length) return { t: "err", v: "#REF!" };
+    l1 = Math.min(...ls);
+    l2 = Math.max(...ls);
+  }
+  if (l2 < l1) return { t: "err", v: "#REF!" };
+  const nomeAba = aba.nome;
+  const a = { l: l1, c: c1, absL: true, absC: true };
+  const b = { l: l2, c: c2, absL: true, absC: true };
+  return l1 === l2 && c1 === c2 ? { t: "ref", aba: nomeAba, p: a } : { t: "range", aba: nomeAba, a, b };
+}
+
 function parsePrimario(l: Leitor): Nodo {
   l.esp();
   const c = l.prox();
@@ -178,6 +364,7 @@ function parsePrimario(l: Leitor): Nodo {
     l.i++;
     return x;
   }
+  if (c === "{") return parseMatriz(l);
   if (c === '"') {
     let j = l.i + 1;
     let t = "";
@@ -229,7 +416,7 @@ function parsePrimario(l: Leitor): Nodo {
     l.i += linInt[0].length;
     return { t: "range", aba: nomeAba, a: { l: Number(linInt[1]!.replace("$", "")) - 1, c: 0, absL: linInt[1]!.startsWith("$"), absC: true }, b: { l: Number(linInt[2]!.replace("$", "")) - 1, c: LIM_C, absL: linInt[2]!.startsWith("$"), absC: true } };
   }
-  const celula = l.casa(/\$?[A-Za-z]{1,3}\$?\d+(?![\w(.])/);
+  const celula = l.casa(/\$?[A-Za-z]{1,3}\$?\d+(?![\w(.[])/);
   if (celula) {
     const a = ponto(celula[0]);
     if (a) {
@@ -246,9 +433,11 @@ function parsePrimario(l: Leitor): Nodo {
     }
   }
   if (aba) throw new ErroDeSintaxe(`Referência inválida depois de ${l.s.slice(ini, l.i)}`);
+  if (c === "[") return parseTabelaRef(l, null);
   const id = l.casa(/[A-Za-zÀ-ÿ_][\wÀ-ÿ.]*/);
   if (id) {
     l.i += id[0].length;
+    if (l.prox() === "[") return parseTabelaRef(l, id[0]);
     if (l.prox() === "(") {
       l.i++;
       return { t: "fn", nome: nomeEmIngles(id[0]), args: parseArgs(l) };
@@ -287,6 +476,13 @@ export function paraTexto(n: Nodo, modo: Modo = MODO_ARQUIVO, nomes: "en" | "pt"
     case "bool": return nomes === "pt" ? (n.v ? "VERDADEIRO" : "FALSO") : n.v ? "TRUE" : "FALSE";
     case "err": return n.v;
     case "vazio": return "";
+    case "tabelaRef": return textoTabelaRef(n, modo.sep);
+    case "matriz": {
+      const sepCol = modo.decimal === "," ? "\\" : ",";
+      const el = (x: number | string | boolean | { erro: string }): string =>
+        typeof x === "object" ? x.erro : paraTexto(typeof x === "number" ? { t: "num", v: x } : typeof x === "string" ? { t: "str", v: x } : { t: "bool", v: x }, modo, nomes);
+      return `{${n.v.map((linha) => linha.map(el).join(sepCol)).join(";")}}`;
+    }
     case "ref": return abaTexto(n.aba) + refTexto(n.p);
     case "range": {
       if (n.a.l === 0 && n.b.l === LIM_L) return `${abaTexto(n.aba)}${n.a.absC ? "$" : ""}${indiceParaColuna(n.a.c)}:${n.b.absC ? "$" : ""}${indiceParaColuna(n.b.c)}`;
@@ -432,6 +628,9 @@ export interface Contexto {
   regiao: Regiao;
   agora: Date;
   valorDe(aba: number, l: number, c: number): Escalar;
+  /** Onde está a fórmula que se avalia (para "esta linha" nas referências de tabela). */
+  l?: number | undefined;
+  c?: number | undefined;
 }
 
 const ehErro = (x: unknown): x is ErroF => x instanceof ErroF;
@@ -576,6 +775,8 @@ export function avaliar(n: Nodo, c: Contexto): V {
     case "str": return n.v;
     case "bool": return n.v;
     case "vazio": return null;
+    case "tabelaRef": return avaliar(resolverTabelaRef(n, c), c);
+    case "matriz": return n.v.map((linha) => linha.map((x) => (typeof x === "object" ? new ErroF(x.erro) : x)));
     case "err": return new ErroF(n.v === "#N/D" ? "#N/A" : n.v === "#VALOR!" ? "#VALUE!" : n.v === "#NOME?" ? "#NAME?" : n.v === "#NÚM!" ? "#NUM!" : n.v);
     case "ref": {
       const i = abaIndice(c, n.aba);
@@ -1536,7 +1737,7 @@ export function recalcular(p: Planilha, o: OpcoesRecalculo = {}): number {
       emCurso.add(cel);
       let v: Escalar;
       try {
-        const r = avaliar(arvoreDe(cel.formula), ai === ctx.aba ? ctx : { ...ctx, aba: ai });
+        const r = avaliar(arvoreDe(cel.formula), ai === ctx.aba && !cel.formula.includes("[") ? ctx : { ...ctx, aba: ai, l, c });
         v = primeiro(r);
       } catch (e) {
         v = e instanceof NaoSuportada ? valorDaCelula(cel) : E.NAME;
