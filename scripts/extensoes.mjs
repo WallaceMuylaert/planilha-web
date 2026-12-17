@@ -6,6 +6,6 @@ for (const nome of readdirSync(pasta)) {
   if (!nome.endsWith(".js") && !nome.endsWith(".d.ts")) continue;
   const arquivo = new URL(nome, pasta);
   const texto = readFileSync(arquivo, "utf8");
-  const novo = texto.replace(/((?:\bfrom\s*|\bimport\s*\(\s*|\bimport\s+)["'])(\.{1,2}\/[^"']+?)(["'])/g, (tudo, antes, caminho, depois) => (caminho.endsWith(".js") ? tudo : `${antes}${caminho}.js${depois}`));
+  const novo = texto.replaceAll('"./leitor.worker.ts"', '"./leitor.worker.js"').replace(/((?:\bfrom\s*|\bimport\s*\(\s*|\bimport\s+)["'])(\.{1,2}\/[^"']+?)(["'])/g, (tudo, antes, caminho, depois) => (caminho.endsWith(".js") ? tudo : `${antes}${caminho}.js${depois}`));
   if (novo !== texto) writeFileSync(arquivo, novo);
 }

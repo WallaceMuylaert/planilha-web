@@ -90,6 +90,11 @@ export interface Comando {
   rotulo: string;
   fazer(): void;
   desfazer(): void;
+  /**
+   * Quais células o comando mexe (fazendo ou desfazendo). Só quem muda apenas células informa isto:
+   * com isso o recálculo é parcial; sem isso, recalcula tudo.
+   */
+  afetadas?: Array<{ aba: Aba; chaves: string[] }> | undefined;
 }
 
 /**
@@ -128,8 +133,11 @@ function gravar(m: Mudanca, cel: Celula | undefined, anexos?: Anexos): void {
 
 /** Comando que aplica (e desfaz) um lote de mudanças de célula. */
 export function comandoCelulas(rotulo: string, mudancas: Mudanca[]): Comando {
+  const porAbaTodas = new Map<Aba, string[]>();
+  for (const m of mudancas) (porAbaTodas.get(m.aba) ?? porAbaTodas.set(m.aba, []).get(m.aba)!).push(m.chave);
   return {
     rotulo,
+    afetadas: [...porAbaTodas].map(([aba, chaves]) => ({ aba, chaves })),
     fazer() {
       for (const m of mudancas) gravar(m, m.depois, m.anexos?.depois);
       const porAba = new Map<Aba, string[]>();

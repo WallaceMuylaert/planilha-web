@@ -1,6 +1,7 @@
 import { dataDeSerial, serialDeAgora, serialDeData } from "./datas";
 import { chave, type Aba, type Celula, type Planilha, type Tabela } from "./model";
 import { nomesDasColunas } from "./tabela";
+import { esquecerDependencias, formulasAfetadas, type Mudadas } from "./dependencias";
 import { formatarValor, PT_BR, type Regiao } from "./numfmt";
 import { colunaParaIndice, indiceParaColuna } from "./xlsx";
 
@@ -1702,6 +1703,11 @@ export interface OpcoesRecalculo {
   /** Só calcula fórmulas que não têm valor guardado (ao abrir um arquivo): o que já vem calculado do Excel não é tocado. */
   somenteSemValor?: boolean;
   agora?: Date;
+  /**
+   * Só o que mudou: recalcula as fórmulas que dependem dessas células (e as próprias, se tiverem fórmula).
+   * Quem usa isto garante que nada além dessas células mudou desde o último `recalcular`.
+   */
+  mudadas?: Mudadas[];
 }
 
 const valorDaCelula = (cel: Celula | undefined): Escalar => (!cel ? null : cel.erro ? new ErroF(String(cel.valor)) : cel.valor);
@@ -1723,6 +1729,9 @@ function arvoreDe(formula: string): Nodo {
 
 export function recalcular(p: Planilha, o: OpcoesRecalculo = {}): number {
   const regiao = o.regiao ?? PT_BR;
+  const afetadas = o.mudadas && !o.somenteSemValor ? formulasAfetadas(p, o.mudadas, arvoreDe) : null;
+  if (!afetadas) esquecerDependencias(p);
+  const sujas = afetadas ? new Set(afetadas.map((e) => e.cel)) : null;
   const feito = new Map<Celula, Escalar>();
   const emCurso = new Set<Celula>();
   const ctx: Contexto = {
@@ -1731,7 +1740,7 @@ export function recalcular(p: Planilha, o: OpcoesRecalculo = {}): number {
       const aba = p.abas[ai];
       const cel = aba?.celulas.get(chave(l, c));
       if (!aba || !cel) return null;
-      if (cel.formula === undefined || (o.somenteSemValor && cel.valor !== null)) return valorDaCelula(cel);
+      if (cel.formula === undefined || (o.somenteSemValor && cel.valor !== null) || (sujas && !sujas.has(cel))) return valorDaCelula(cel);
       if (feito.has(cel)) return feito.get(cel)!;
       if (emCurso.has(cel)) return E.REF;
       emCurso.add(cel);
@@ -1748,33 +1757,40 @@ export function recalcular(p: Planilha, o: OpcoesRecalculo = {}): number {
     },
   };
   let mudou = 0;
-  p.abas.forEach((aba, ai) => {
+  const atualizar = (ai: number, l: number, c: number, cel: Celula): void => {
     ctx.aba = ai;
-    for (const [k, cel] of aba.celulas) {
-      if (cel.formula === undefined) continue;
-      if (o.somenteSemValor && cel.valor !== null) continue;
-      const virgula = k.indexOf(",");
-      const v = ctx.valorDe(ai, +k.slice(0, virgula), +k.slice(virgula + 1));
-      const fmt = p.estilos[cel.estilo]?.formato ?? "General";
-      if (ehErro(v)) {
-        if (cel.erro && cel.valor === v.codigo && cel.texto === v.codigo) continue;
-        cel.valor = v.codigo;
-        cel.texto = v.codigo;
-        cel.erro = true;
-        mudou++;
-        continue;
-      }
-      // mesmo valor e mesmo formato do último cálculo: o texto já está certo (formatar é o que mais pesa)
-      const ultimo = FORMATADAS.get(cel);
-      if (!cel.erro && cel.valor === v && ultimo && ultimo.fmt === fmt && ultimo.texto === cel.texto && ultimo.regiao === regiao) continue;
-      const texto = formatarValor(v, fmt, regiao);
-      if (cel.valor !== v || cel.texto !== texto || cel.erro) mudou++;
-      cel.valor = v;
-      delete cel.erro;
-      cel.texto = texto;
-      FORMATADAS.set(cel, { fmt, texto, regiao });
+    const v = ctx.valorDe(ai, l, c);
+    const fmt = p.estilos[cel.estilo]?.formato ?? "General";
+    if (ehErro(v)) {
+      if (cel.erro && cel.valor === v.codigo && cel.texto === v.codigo) return;
+      cel.valor = v.codigo;
+      cel.texto = v.codigo;
+      cel.erro = true;
+      mudou++;
+      return;
     }
-  });
+    // mesmo valor e mesmo formato do último cálculo: o texto já está certo (formatar é o que mais pesa)
+    const ultimo = FORMATADAS.get(cel);
+    if (!cel.erro && cel.valor === v && ultimo && ultimo.fmt === fmt && ultimo.texto === cel.texto && ultimo.regiao === regiao) return;
+    const texto = formatarValor(v, fmt, regiao);
+    if (cel.valor !== v || cel.texto !== texto || cel.erro) mudou++;
+    cel.valor = v;
+    delete cel.erro;
+    cel.texto = texto;
+    FORMATADAS.set(cel, { fmt, texto, regiao });
+  };
+  if (afetadas) {
+    for (const e of afetadas) atualizar(e.ai, e.l, e.c, e.cel);
+  } else {
+    p.abas.forEach((aba, ai) => {
+      for (const [k, cel] of aba.celulas) {
+        if (cel.formula === undefined) continue;
+        if (o.somenteSemValor && cel.valor !== null) continue;
+        const virgula = k.indexOf(",");
+        atualizar(ai, +k.slice(0, virgula), +k.slice(virgula + 1), cel);
+      }
+    });
+  }
   return mudou;
 }
 

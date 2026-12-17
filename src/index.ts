@@ -23,3 +23,4 @@ export { lerOds } from "./ods";
 export { lerXls } from "./xls";
 export { lerHtml, lerXml2003 } from "./htmlxml";
 export { htmlDeImpressao, intervaloDeImpressao, type ConfigImpressao } from "./impressao";
+export { lerEmSegundoPlano } from "./segundoPlano";

@@ -9,7 +9,8 @@ import { abasVisiveis, comandoOcultarAba, abaVazia, comandoExcluirAba, comandoNo
 import { areaDaAlca, mudancasAutoPreencher, type Sentido } from "./autopreencher";
 import { aplicarFiltro, mostrarTudo, valoresDaColuna } from "./filtro";
 import { localizar, mudancasSubstituir, type OpcoesBusca, type Posicionada } from "./localizar";
-import { formatoDeGravacao, lerArquivo } from "./arquivo";
+import { formatoDeGravacao } from "./arquivo";
+import { lerEmSegundoPlano } from "./segundoPlano";
 import { escreverCsv } from "./csv";
 import { destinoLocal, urlSegura } from "./notas";
 import { htmlDeImpressao, type ObjetoImpresso } from "./impressao";
@@ -294,7 +295,7 @@ export class VisualizadorPlanilha {
     try {
       // cede o quadro para a tela de carregamento aparecer antes da leitura (que trava a página)
       await new Promise<void>((ok) => setTimeout(ok, 30));
-      this.definirPlanilha(lerArquivo(b, { ...this.#opcoes, ...(nome ? { nome } : {}) }));
+      this.definirPlanilha(await lerEmSegundoPlano(b, { ...this.#opcoes, ...(nome ? { nome } : {}) }));
     } finally {
       this.ocultarCarregando();
     }
@@ -1928,23 +1929,26 @@ export class VisualizadorPlanilha {
   #executar(c: Comando): void {
     this.#comAbas(() => {
       this.#historico.executar(c);
-      return true;
+      return c;
     });
   }
 
   /** Executa algo que pode mexer nas abas e mantém a tela na aba certa. */
-  #comAbas(acao: () => boolean): void {
+  #comAbas(acao: () => Comando | boolean | null): void {
     const mostrada = this.#aba;
     const assinatura = (): string | undefined => this.#planilha?.abas.map((a) => `${a.nome}${a.oculta ? "\u0001" : ""}`).join("\0");
     const antes = assinatura();
-    if (!acao()) return;
-    if (assinatura() !== antes) this.#sincronizarAbas(mostrada);
-    this.#aposMudanca();
+    const feito = acao();
+    if (!feito) return;
+    const mudouAbas = assinatura() !== antes;
+    if (mudouAbas) this.#sincronizarAbas(mostrada);
+    // comando que só mexe em células diz quais: recalcula só o que depende delas
+    this.#aposMudanca(!mudouAbas && typeof feito === "object" ? feito.afetadas : undefined);
   }
 
-  #aposMudanca(): void {
+  #aposMudanca(mudadas?: Array<{ aba: Aba; chaves: string[] }>): void {
     this.#avaliador = null;
-    if (this.#planilha) recalcular(this.#planilha, { regiao: this.#regiao });
+    if (this.#planilha) recalcular(this.#planilha, { regiao: this.#regiao, ...(mudadas ? { mudadas } : {}) });
     const aba = this.#aba;
     if (aba) this.#montarGeometria(aba);
     this.#atualizarBarra();
@@ -1959,13 +1963,13 @@ export class VisualizadorPlanilha {
   desfazer(): void {
     if (!this.#opcoes.editavel) return;
     this.#cancelarEdicao();
-    this.#comAbas(() => !!this.#historico.desfazer());
+    this.#comAbas(() => this.#historico.desfazer());
   }
 
   refazer(): void {
     if (!this.#opcoes.editavel) return;
     this.#cancelarEdicao();
-    this.#comAbas(() => !!this.#historico.refazer());
+    this.#comAbas(() => this.#historico.refazer());
   }
 
   /** Escreve na célula como se tivesse sido digitado (aceita número, data, porcentagem, texto e "=fórmula"). */

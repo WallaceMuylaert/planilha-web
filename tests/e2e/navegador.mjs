@@ -854,6 +854,25 @@ console.log("Imprimir / PDF");
   await p.close();
 }
 
+console.log("Abrir arquivo grande (em segundo plano)");
+{
+  const p = await abrir();
+  await p.evaluate(() => { window.__workers = 0; const O = window.Worker; window.Worker = class extends O { constructor(...a) { window.__workers++; super(...a); } }; });
+  const r = await p.evaluate(async () => {
+    const linhas = Array.from({ length: 30000 }, (_, i) => `${i};texto ${i};${i * 2}`).join("\n");
+    let ultimo = performance.now(); let maior = 0;
+    const id = setInterval(() => { const t = performance.now(); maior = Math.max(maior, t - ultimo); ultimo = t; }, 10);
+    await window.__v.abrir(new TextEncoder().encode(`n;t;d\n${linhas}\n`), "grande.csv");
+    clearInterval(id);
+    return { celulas: window.__v.planilha.abas[0].celulas.size, workers: window.__workers, maior };
+  });
+  ok(r.celulas === 30001 * 3, `abriu as ${r.celulas} células`);
+  ok(r.workers === 1, "usou um Worker");
+  ok(r.maior < 400, `a página não travou na leitura (maior pausa ${Math.round(r.maior)} ms)`);
+  ok(p.erros.length === 0, `sem erros no console ${p.erros.join(" | ")}`);
+  await p.close();
+}
+
 console.log("Abrir CSV");
 {
   const p = await abrir();
