@@ -6,9 +6,10 @@ import { caminhoDasRelacoes, lerDesenhosDaAba, relacoes } from "./leitorGraficos
 import { lerTabela } from "./tabela";
 import { lerComentarios, lerLinks } from "./notas";
 import { lerTema, resolverCor, type CorXml } from "./cores";
-import { chave, type Aba, type Borda, type Celula, type Estilo, type Flutuante, type Planilha, type Valor } from "./model";
+import { chave, LIMITE_DE_CELULAS, type Aba, type Borda, type Celula, type ConfigImpressao, type Estilo, type Flutuante, type Planilha, type Valor } from "./model";
 import { FORMATOS_EMBUTIDOS, PT_BR, formatarValor, type Regiao } from "./numfmt";
 import { attr, decodificar, els, primeiro, textoT, type El } from "./xml";
+import { copiarFormula } from "./formulas";
 
 export interface OpcoesLeitura {
   regiao?: Regiao;
@@ -127,12 +128,75 @@ function larguraPx(w: number): number {
   return Math.trunc(((256 * w + Math.trunc(128 / 7)) / 256) * 7);
 }
 
-function lerAba(nome: string, xml: string, compartilhadas: string[], estilos: Estilo[], regiao: Regiao, maxCelulas: number): Aba {
+/** Valor de um atributo sem expressão regular (rápido; os nomes do OOXML aqui não têm prefixo). */
+function valorAttr(attrs: string, nome: string): string | null {
+  let i = attrs.indexOf(`${nome}="`);
+  while (i > 0 && !/\s/.test(attrs[i - 1]!)) i = attrs.indexOf(`${nome}="`, i + 1);
+  if (i < 0) return null;
+  const ini = i + nome.length + 2;
+  const v = attrs.slice(ini, attrs.indexOf('"', ini));
+  return v.includes("&") ? decodificar(v) : v;
+}
+
+/** Texto de <nome>…</nome> (primeiro), ou null. */
+function conteudo(xml: string, nome: string): string | null {
+  const i = xml.indexOf(`<${nome}`);
+  if (i < 0) return null;
+  const fim = xml.indexOf(">", i);
+  if (xml[fim - 1] === "/") return "";
+  const j = xml.indexOf(`</${nome}>`, fim);
+  return j < 0 ? null : xml.slice(fim + 1, j);
+}
+
+/** Percorre elementos <tag …>…</tag> (ou <tag …/>) sem expressão regular. `tag` sem prefixo de namespace. */
+function* percorrer(xml: string, tag: string): Generator<El> {
+  const abre = `<${tag}`;
+  const fecha = `</${tag}>`;
+  let pos = 0;
+  for (;;) {
+    let i = xml.indexOf(abre, pos);
+    // "<c" também casa com "<col"; exige espaço, ">" ou "/" depois do nome
+    while (i >= 0 && !/[\s/>]/.test(xml[i + abre.length] ?? "")) i = xml.indexOf(abre, i + 1);
+    if (i < 0) return;
+    const fimTag = xml.indexOf(">", i);
+    if (fimTag < 0) return;
+    if (xml[fimTag - 1] === "/") {
+      yield { attrs: xml.slice(i + abre.length, fimTag - 1), miolo: "" };
+      pos = fimTag + 1;
+    } else {
+      const j = xml.indexOf(fecha, fimTag);
+      if (j < 0) return;
+      yield { attrs: xml.slice(i + abre.length, fimTag), miolo: xml.slice(fimTag + 1, j) };
+      pos = j + fecha.length;
+    }
+  }
+}
+
+// arquivos com prefixo (<x:row>) são raros: esses vão pelo caminho antigo, com expressão regular
+const linhasDoXml = (dados: string): Iterable<El> => (/<\w+:row[\s>]/.test(dados.slice(0, 2000)) ? els(dados, "row") : percorrer(dados, "row"));
+const celulasDoXml = (linha: string): Iterable<El> => (linha.includes(":c ") || linha.includes(":c>") ? els(linha, "c") : percorrer(linha, "c"));
+
+/** O XML da aba sem as células: as buscas de filtro, links, tabelas etc. não precisam varrer milhões de células. */
+function semDadosDaAba(xml: string): string {
+  const i = xml.indexOf("<sheetData");
+  const j = xml.lastIndexOf("</sheetData>");
+  return i < 0 || j < 0 ? xml : `${xml.slice(0, i)}<sheetData/>${xml.slice(j + 12)}`;
+}
+
+function dadosDaAba(xml: string): string {
+  const i = xml.indexOf("<sheetData");
+  const j = xml.lastIndexOf("</sheetData>");
+  if (i < 0 || j < 0) return "";
+  return xml.slice(xml.indexOf(">", i) + 1, j);
+}
+
+function lerAba(nome: string, xmlCompleto: string, compartilhadas: string[], estilos: Estilo[], regiao: Regiao, maxCelulas: number): Aba {
   const aba: Aba = {
     nome, linhas: 0, colunas: 0, celulas: new Map(), largurasColunas: new Map(), alturasLinhas: new Map(),
     larguraPadrao: 64, alturaPadrao: Math.round(15 * PX_POR_PONTO), mesclagens: [],
     congelarLinhas: 0, congelarColunas: 0, ocultaLinhas: new Set(), ocultaColunas: new Set(), mostrarGrade: true,
   };
+  const xml = semDadosDaAba(xmlCompleto);
   const fmt = primeiro(xml, "sheetFormatPr");
   if (attr(fmt, "defaultColWidth")) aba.larguraPadrao = larguraPx(Number(attr(fmt, "defaultColWidth")));
   else if (attr(fmt, "baseColWidth")) aba.larguraPadrao = larguraPx(Number(attr(fmt, "baseColWidth")) + 0.7109375);
@@ -158,42 +222,64 @@ function lerAba(nome: string, xml: string, compartilhadas: string[], estilos: Es
   }
 
   let total = 0;
-  const dados = primeiro(xml, "sheetData")?.miolo ?? "";
+  const dados = dadosDaAba(xmlCompleto);
+  // fórmula compartilhada: a 1ª célula traz o texto; as outras só o número do grupo (si)
+  const mestres = new Map<string, { formula: string; l: number; c: number }>();
+  const lerCelula = (l: number, c: number, attrs: string, miolo: string): boolean => {
+    aba.colunas = Math.max(aba.colunas, c + 1);
+    const estilo = Number(valorAttr(attrs, "s") ?? 0);
+    const tipo = valorAttr(attrs, "t");
+    const vBruto = conteudo(miolo, "v") ?? "";
+    let valor: Valor = null;
+    let erro = false;
+    if (tipo === "s") valor = compartilhadas[Number(vBruto)] ?? "";
+    else if (tipo === "inlineStr") valor = textoT(primeiro(miolo, "is")?.miolo ?? miolo);
+    else if (tipo === "b") valor = vBruto === "1";
+    else if (tipo === "str") valor = decodificar(vBruto);
+    else if (tipo === "e") {
+      valor = decodificar(vBruto);
+      erro = true;
+    } else if (vBruto !== "") valor = Number(vBruto);
+    let f: string | undefined;
+    const ef = miolo.includes("<f") ? primeiro(miolo, "f") : undefined;
+    if (ef) {
+      f = ef.miolo ? decodificar(ef.miolo) : undefined;
+      if (attr(ef, "t") === "shared") {
+        const si = attr(ef, "si") ?? "";
+        const m = mestres.get(si);
+        if (f) mestres.set(si, { formula: f, l, c });
+        else if (m) f = copiarFormula(m.formula, l - m.l, c - m.c);
+      }
+    }
+    if (valor === null && !f && !aba.celulas.has(chave(l, c)) && !estilos[estilo]?.fundo && !Object.keys(estilos[estilo]?.bordas ?? {}).length) return true;
+    if (++total > maxCelulas) {
+      aba.cortada = true;
+      return false;
+    }
+    const cel: Celula = { valor, texto: "", estilo };
+    if (erro) cel.erro = true;
+    if (f) cel.formula = f;
+    cel.texto = erro ? String(valor) : formatarValor(valor, estilos[estilo]?.formato ?? "General", regiao);
+    aba.celulas.set(chave(l, c), cel);
+    return true;
+  };
   let seqLinha = 0;
-  for (const row of els(dados, "row")) {
-    const l = attr(row, "r") !== null ? Number(attr(row, "r")) - 1 : seqLinha;
+  // leitura direta (sem expressão regular por célula): planilhas com centenas de milhares de linhas
+  for (const row of linhasDoXml(dados)) {
+    const rAttr = valorAttr(row.attrs, "r");
+    const l = rAttr !== null ? Number(rAttr) - 1 : seqLinha;
     seqLinha = l + 1;
     aba.linhas = Math.max(aba.linhas, l + 1);
-    const ht = attr(row, "ht");
-    if (ht !== null && (attr(row, "customHeight") === "1" || attr(row, "customHeight") === "true" || true)) aba.alturasLinhas.set(l, Math.round(Number(ht) * PX_POR_PONTO));
-    if (attr(row, "hidden") === "1" || attr(row, "hidden") === "true") aba.ocultaLinhas.add(l);
+    const ht = valorAttr(row.attrs, "ht");
+    if (ht !== null) aba.alturasLinhas.set(l, Math.round(Number(ht) * PX_POR_PONTO));
+    const oc = valorAttr(row.attrs, "hidden");
+    if (oc === "1" || oc === "true") aba.ocultaLinhas.add(l);
     let seqCol = 0;
-    for (const c of els(row.miolo, "c")) {
-      const ref = attr(c, "r");
-      const pos = ref ? lerReferencia(ref) : { l, c: seqCol };
-      seqCol = pos.c + 1;
-      aba.colunas = Math.max(aba.colunas, pos.c + 1);
-      const estilo = Number(attr(c, "s") ?? 0);
-      const tipo = attr(c, "t");
-      const vBruto = primeiro(c.miolo, "v")?.miolo ?? "";
-      let valor: Valor = null;
-      let erro = false;
-      if (tipo === "s") valor = compartilhadas[Number(vBruto)] ?? "";
-      else if (tipo === "inlineStr") valor = textoT(primeiro(c.miolo, "is")?.miolo ?? c.miolo);
-      else if (tipo === "b") valor = vBruto === "1";
-      else if (tipo === "str") valor = decodificar(vBruto);
-      else if (tipo === "e") {
-        valor = decodificar(vBruto);
-        erro = true;
-      } else if (vBruto !== "") valor = Number(vBruto);
-      const f = primeiro(c.miolo, "f")?.miolo;
-      if (valor === null && !f && !aba.celulas.has(chave(pos.l, pos.c)) && !estilos[estilo]?.fundo && !Object.keys(estilos[estilo]?.bordas ?? {}).length) continue;
-      if (++total > maxCelulas) return aba;
-      const cel: Celula = { valor, texto: "", estilo };
-      if (erro) cel.erro = true;
-      if (f) cel.formula = decodificar(f);
-      cel.texto = erro ? String(valor) : formatarValor(valor, estilos[estilo]?.formato ?? "General", regiao);
-      aba.celulas.set(chave(pos.l, pos.c), cel);
+    for (const c of celulasDoXml(row.miolo)) {
+      const ref = valorAttr(c.attrs, "r");
+      const col = ref ? lerReferencia(ref).c : seqCol;
+      seqCol = col + 1;
+      if (!lerCelula(l, col, c.attrs, c.miolo)) return aba;
     }
   }
 
@@ -209,9 +295,53 @@ function lerAba(nome: string, xml: string, compartilhadas: string[], estilos: Es
 }
 
 /** Lê um .xlsx (bytes) e devolve as abas com valores já formatados e estilos resolvidos. */
+/** Orientação, ajuste à largura e margens da aba (`pageSetup`, `pageMargins`, `sheetPr/pageSetUpPr`). */
+function lerPagina(xml: string): ConfigImpressao | null {
+  const cfg: ConfigImpressao = {};
+  const ps = primeiro(xml, "pageSetup");
+  if (attr(ps, "orientation") === "landscape") cfg.paisagem = true;
+  const ajuste = attr(primeiro(xml, "pageSetUpPr"), "fitToPage");
+  if ((ajuste === "1" || ajuste === "true") && (attr(ps, "fitToWidth") ?? "1") === "1") cfg.ajustarLargura = true;
+  const pm = primeiro(xml, "pageMargins");
+  if (pm) {
+    const n = (a: string, p: number): number => {
+      const v = Number(attr(pm, a));
+      return Number.isFinite(v) && v >= 0 ? v : p;
+    };
+    cfg.margens = { esq: n("left", 0.7), dir: n("right", 0.7), cima: n("top", 0.75), baixo: n("bottom", 0.75) };
+  }
+  return Object.keys(cfg).length ? cfg : null;
+}
+
+/** `_xlnm.Print_Area` e `_xlnm.Print_Titles` do workbook (nomes definidos por aba). */
+function lerNomesDeImpressao(workbook: string, porIndice: Map<number, Aba>): void {
+  for (const d of els(workbook, "definedName")) {
+    const nome = attr(d, "name");
+    const aba = porIndice.get(Number(attr(d, "localSheetId") ?? -1));
+    if (!aba || (nome !== "_xlnm.Print_Area" && nome !== "_xlnm.Print_Titles")) continue;
+    const texto = decodificar(d.miolo);
+    for (const parte of texto.split(",")) {
+      const ref = parte.slice(parte.lastIndexOf("!") + 1).replace(/\$/g, "");
+      const linhas = /^(\d+):(\d+)$/.exec(ref);
+      try {
+        if (nome === "_xlnm.Print_Titles") {
+          if (linhas) (aba.impressao ??= {}).repetirLinhas = { l1: +linhas[1]! - 1, l2: +linhas[2]! - 1 };
+        } else if (/^[A-Z]+\d+(:[A-Z]+\d+)?$/i.test(ref)) {
+          const [a, b = a] = ref.split(":") as [string, string?];
+          const x = lerReferencia(a), y = lerReferencia(b);
+          (aba.impressao ??= {}).area = { l1: x.l, c1: x.c, l2: y.l, c2: y.c };
+          break; // várias áreas: só a primeira
+        }
+      } catch {
+        // nome mal formado não impede abrir
+      }
+    }
+  }
+}
+
 export function lerXlsx(bytes: Uint8Array, opcoes: OpcoesLeitura = {}): Planilha {
   const regiao = opcoes.regiao ?? PT_BR;
-  const maxCelulas = opcoes.maxCelulas ?? 500_000;
+  const maxCelulas = opcoes.maxCelulas ?? LIMITE_DE_CELULAS;
   const zip = unzipSync(bytes, { filter: (f) => /^xl\/(workbook\.xml|_rels\/workbook\.xml\.rels|sharedStrings\.xml|styles\.xml|theme\/theme1\.xml|worksheets\/[^/]+\.xml|worksheets\/_rels\/[^/]+\.rels|drawings\/[^/]+\.xml|drawings\/_rels\/[^/]+\.rels|charts\/chart[^/]*\.xml|tables\/[^/]+\.xml|comments[^/]*\.xml|comments\/[^/]+\.xml|media\/[^/]+)$/.test(f.name) });
   const ler = (p: string): string | null => (zip[p] ? strFromU8(zip[p]!) : null);
   const workbook = ler("xl/workbook.xml");
@@ -228,13 +358,20 @@ export function lerXlsx(bytes: Uint8Array, opcoes: OpcoesLeitura = {}): Planilha
   }
 
   const abas: Aba[] = [];
+  const porIndice = new Map<number, Aba>();
+  let indiceDaAba = -1;
   for (const s of els(workbook, "sheet")) {
+    indiceDaAba++;
     const alvo = rels.get(attr(s, "id") ?? "");
-    const xml = alvo ? ler(`xl/${alvo}`) : null;
-    if (xml === null) continue;
-    const aba = lerAba(attr(s, "name") ?? "Planilha", xml, compartilhadas, estilos, regiao, maxCelulas);
+    const xmlCompleto = alvo ? ler(`xl/${alvo}`) : null;
+    if (xmlCompleto === null) continue;
+    const xml = semDadosDaAba(xmlCompleto);
+    const aba = lerAba(attr(s, "name") ?? "Planilha", xmlCompleto, compartilhadas, estilos, regiao, maxCelulas);
     const estado = attr(s, "state");
     if (estado === "hidden" || estado === "veryHidden") aba.oculta = estado;
+    porIndice.set(indiceDaAba, aba);
+    const imp = lerPagina(xml);
+    if (imp) aba.impressao = imp;
     try {
       const d = lerDesenhosDaAba(`xl/${alvo}`, ler, (c) => zip[c] ?? null);
       if (d.graficos.length) aba.graficos = d.graficos.map((g) => resolverTamanho(aba, g));
@@ -285,6 +422,7 @@ export function lerXlsx(bytes: Uint8Array, opcoes: OpcoesLeitura = {}): Planilha
     }
     abas.push(aba);
   }
+  lerNomesDeImpressao(workbook, porIndice);
   return { abas, estilos, tema };
 }
 

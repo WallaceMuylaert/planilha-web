@@ -1,4 +1,4 @@
-import { strToU8, zipSync } from "fflate";
+import { strFromU8, strToU8, unzipSync, zipSync } from "fflate";
 import { describe, expect, it } from "vitest";
 import { detectarFormato, formatoDeGravacao, lerArquivo } from "../src/arquivo";
 import { descobrirSeparador, escreverCsv, inferirTipo, lerCsv } from "../src/csv";
@@ -233,5 +233,28 @@ describe("detecção", () => {
     expect(formatoDeGravacao("a.tsv")).toBe("tsv");
     expect(formatoDeGravacao("a.xls")).toBe("xlsx");
     expect(formatoDeGravacao("a.ods")).toBe("xlsx");
+  });
+});
+
+describe("limite de células", () => {
+  it("marca a aba cortada em vez de cortar em silêncio", () => {
+    const csv = Array.from({ length: 50 }, (_, i) => `${i};x`).join("\n");
+    const a = lerCsv(csv, { maxCelulas: 20 }).abas[0]!;
+    expect(a.cortada).toBe(true);
+    expect(lerCsv(csv).abas[0]!.cortada).toBeUndefined();
+  });
+});
+
+describe("fórmula compartilhada do Excel", () => {
+  it("as células seguidoras ganham a fórmula ajustada (antes ficavam só com o valor)", () => {
+    const z = unzipSync(escreverXlsx(lerCsv("1;2")));
+    const xml = strFromU8(z["xl/worksheets/sheet1.xml"]!).replace(/<sheetData>[\s\S]*<\/sheetData>/, `<sheetData>
+<row r="1"><c r="A1"><v>1</v></c><c r="B1"><v>2</v></c><c r="C1"><f t="shared" ref="C1:C3" si="0">A1*B1</f><v>2</v></c></row>
+<row r="2"><c r="A2"><v>3</v></c><c r="B2"><v>4</v></c><c r="C2"><f t="shared" si="0"/><v>12</v></c></row>
+<row r="3"><c r="A3"><v>5</v></c><c r="B3"><v>6</v></c><c r="C3"><f t="shared" si="0"/><v>30</v></c></row></sheetData>`);
+    z["xl/worksheets/sheet1.xml"] = strToU8(xml);
+    const a = lerXlsx(zipSync(z)).abas[0]!;
+    expect(a.celulas.get("1,2")?.formula).toBe("A2*B2");
+    expect(a.celulas.get("2,2")).toMatchObject({ formula: "A3*B3", valor: 30 });
   });
 });

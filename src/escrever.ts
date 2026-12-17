@@ -125,7 +125,7 @@ function xmlAba(aba: Aba, compartilhadas: Map<string, number>, lista: string[], 
     : "";
   const mesclas = aba.mesclagens.map((m) => `<mergeCell ref="${indiceParaColuna(m.c1)}${m.l1 + 1}:${indiceParaColuna(m.c2)}${m.l2 + 1}"/>`);
 
-  return `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><worksheet ${NS} ${NS_R}><sheetViews><sheetView workbookViewId="0"${aba.mostrarGrade ? "" : ' showGridLines="0"'}>${painel}</sheetView></sheetViews><sheetFormatPr defaultRowHeight="${aba.alturaPadrao * 0.75}" defaultColWidth="${larguraEmCaracteres(aba.larguraPadrao)}"/>${cols.length ? `<cols>${cols.join("")}</cols>` : ""}<sheetData>${linhas.join("")}</sheetData>${xmlFiltro(aba)}${mesclas.length ? `<mergeCells count="${mesclas.length}">${mesclas.join("")}</mergeCells>` : ""}${condicionais}${xmlValidacoes(aba.validacoes ?? [], (m) => `${indiceParaColuna(m.c1)}${m.l1 + 1}:${indiceParaColuna(m.c2)}${m.l2 + 1}`)}${links}${temDesenho ? '<drawing r:id="rId1"/>' : ""}${vml ? `<legacyDrawing r:id="${vml}"/>` : ""}${tabelas.length ? `<tableParts count="${tabelas.length}">${tabelas.map((id) => `<tablePart r:id="${id}"/>`).join("")}</tableParts>` : ""}</worksheet>`;
+  return `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><worksheet ${NS} ${NS_R}>${aba.impressao?.ajustarLargura ? '<sheetPr><pageSetUpPr fitToPage="1"/></sheetPr>' : ""}<sheetViews><sheetView workbookViewId="0"${aba.mostrarGrade ? "" : ' showGridLines="0"'}>${painel}</sheetView></sheetViews><sheetFormatPr defaultRowHeight="${aba.alturaPadrao * 0.75}" defaultColWidth="${larguraEmCaracteres(aba.larguraPadrao)}"/>${cols.length ? `<cols>${cols.join("")}</cols>` : ""}<sheetData>${linhas.join("")}</sheetData>${xmlFiltro(aba)}${mesclas.length ? `<mergeCells count="${mesclas.length}">${mesclas.join("")}</mergeCells>` : ""}${condicionais}${xmlValidacoes(aba.validacoes ?? [], (m) => `${indiceParaColuna(m.c1)}${m.l1 + 1}:${indiceParaColuna(m.c2)}${m.l2 + 1}`)}${links}${xmlPagina(aba)}${temDesenho ? '<drawing r:id="rId1"/>' : ""}${vml ? `<legacyDrawing r:id="${vml}"/>` : ""}${tabelas.length ? `<tableParts count="${tabelas.length}">${tabelas.map((id) => `<tablePart r:id="${id}"/>`).join("")}</tableParts>` : ""}</worksheet>`;
 }
 
 function xmlFiltro(aba: Aba): string {
@@ -212,9 +212,36 @@ export function escreverXlsx(p: Planilha): Uint8Array {
   const sst = lista.map((t) => `<si><t xml:space="preserve">${escaparXml(t)}</t></si>`).join("");
   arquivos["xl/sharedStrings.xml"] = strToU8(`<?xml version="1.0" encoding="UTF-8" standalone="yes"?><sst ${NS} count="${lista.length}" uniqueCount="${lista.length}">${sst}</sst>`);
   arquivos["xl/styles.xml"] = strToU8(xmlEstilos(p.estilos, dxfs.itens));
-  arquivos["xl/workbook.xml"] = strToU8(`<?xml version="1.0" encoding="UTF-8" standalone="yes"?><workbook ${NS} ${NS_R}><bookViews><workbookView/></bookViews><sheets>${abas.map((a, i) => `<sheet name="${escaparXml(a.nome.slice(0, 31))}" sheetId="${i + 1}"${a.oculta ? ` state="${a.oculta}"` : ""} r:id="rId${i + 1}"/>`).join("")}</sheets></workbook>`);
+  arquivos["xl/workbook.xml"] = strToU8(`<?xml version="1.0" encoding="UTF-8" standalone="yes"?><workbook ${NS} ${NS_R}><bookViews><workbookView/></bookViews><sheets>${abas.map((a, i) => `<sheet name="${escaparXml(a.nome.slice(0, 31))}" sheetId="${i + 1}"${a.oculta ? ` state="${a.oculta}"` : ""} r:id="rId${i + 1}"/>`).join("")}</sheets>${xmlNomesDeImpressao(abas)}</workbook>`);
   arquivos["xl/_rels/workbook.xml.rels"] = strToU8(`<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">${abas.map((_, i) => `<Relationship Id="rId${i + 1}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet${i + 1}.xml"/>`).join("")}<Relationship Id="rId${abas.length + 1}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/><Relationship Id="rId${abas.length + 2}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/sharedStrings" Target="sharedStrings.xml"/></Relationships>`);
   arquivos["_rels/.rels"] = strToU8(`<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/></Relationships>`);
   arquivos["[Content_Types].xml"] = strToU8(`<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/>${[...midias].join("")}<Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/>${abas.map((_, i) => `<Override PartName="/xl/worksheets/sheet${i + 1}.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>`).join("")}<Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/><Override PartName="/xl/sharedStrings.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sharedStrings+xml"/>${extras.join("")}</Types>`);
   return zipSync(arquivos);
+}
+
+/** `pageMargins` e `pageSetup` (só se a aba tiver configuração de página). */
+function xmlPagina(aba: Aba): string {
+  const cfg = aba.impressao;
+  if (!cfg || (!cfg.paisagem && !cfg.ajustarLargura && !cfg.margens)) return "";
+  const m = cfg.margens ?? { esq: 0.7, dir: 0.7, cima: 0.75, baixo: 0.75 };
+  const ps = [cfg.paisagem ? ' orientation="landscape"' : "", cfg.ajustarLargura ? ' fitToWidth="1" fitToHeight="0"' : ""].join("");
+  return `<pageMargins left="${m.esq}" right="${m.dir}" top="${m.cima}" bottom="${m.baixo}" header="0.3" footer="0.3"/>${ps ? `<pageSetup paperSize="9"${ps}/>` : ""}`;
+}
+
+/** Área de impressão e linhas repetidas viram nomes definidos do workbook. */
+function xmlNomesDeImpressao(abas: Aba[]): string {
+  const nomes: string[] = [];
+  abas.forEach((a, i) => {
+    const cfg = a.impressao;
+    if (!cfg) return;
+    const aba = `'${a.nome.slice(0, 31).replace(/'/g, "''")}'`;
+    if (cfg.area) {
+      const r = cfg.area;
+      nomes.push(`<definedName name="_xlnm.Print_Area" localSheetId="${i}">${escaparXml(`${aba}!$${indiceParaColuna(r.c1)}$${r.l1 + 1}:$${indiceParaColuna(r.c2)}$${r.l2 + 1}`)}</definedName>`);
+    }
+    if (cfg.repetirLinhas) {
+      nomes.push(`<definedName name="_xlnm.Print_Titles" localSheetId="${i}">${escaparXml(`${aba}!$${cfg.repetirLinhas.l1 + 1}:$${cfg.repetirLinhas.l2 + 1}`)}</definedName>`);
+    }
+  });
+  return nomes.length ? `<definedNames>${nomes.join("")}</definedNames>` : "";
 }

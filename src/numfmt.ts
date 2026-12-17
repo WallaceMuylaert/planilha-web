@@ -69,7 +69,18 @@ function secoes(codigo: string): string[] {
 type Token = { t: "lit"; v: string } | { t: "cod"; v: string };
 
 /** Quebra em literais e códigos, tirando condições e cores ([Red], [>100]) e traduzindo [$R$-416] → R$. */
+// o mesmo formato se repete em milhares de células: quebra uma vez só (as listas não são alteradas)
+const CACHE_TOKENS = new Map<string, Token[]>();
 function tokens(secao: string): Token[] {
+  let t = CACHE_TOKENS.get(secao);
+  if (!t) {
+    if (CACHE_TOKENS.size > 2000) CACHE_TOKENS.clear();
+    CACHE_TOKENS.set(secao, (t = quebrarTokens(secao)));
+  }
+  return t;
+}
+
+function quebrarTokens(secao: string): Token[] {
   const out: Token[] = [];
   let i = 0;
   const lit = (v: string): void => {

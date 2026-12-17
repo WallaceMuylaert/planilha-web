@@ -91,6 +91,8 @@ export interface Aba {
   nome: string;
   /** Aba oculta: não aparece na barra de abas, mas os dados continuam (e são gravados). */
   oculta?: "hidden" | "veryHidden" | undefined;
+  /** O arquivo tinha mais células que o limite da leitura: só uma parte foi carregada. */
+  cortada?: boolean | undefined;
   linhas: number; // quantidade usada
   colunas: number;
   celulas: Map<string, Celula>; // chave "l,c" (0-based)
@@ -114,6 +116,20 @@ export interface Aba {
   comentarios?: Map<string, Comentario> | undefined;
   /** Hiperlinks por célula, chave "l,c". */
   links?: Map<string, Link> | undefined;
+  /** Configuração de página (orientação, ajuste, área de impressão, linhas repetidas). */
+  impressao?: ConfigImpressao | undefined;
+}
+
+export interface ConfigImpressao {
+  paisagem?: boolean | undefined;
+  /** Encolhe para caber na largura de uma página. */
+  ajustarLargura?: boolean | undefined;
+  /** Só este intervalo é impresso. */
+  area?: Intervalo | undefined;
+  /** Linhas repetidas no alto de cada página (0-based, inclusivas). */
+  repetirLinhas?: { l1: number; l2: number } | undefined;
+  /** Margens em polegadas, como no .xlsx. */
+  margens?: { esq: number; dir: number; cima: number; baixo: number } | undefined;
 }
 
 export interface Planilha {
@@ -122,6 +138,9 @@ export interface Planilha {
   /** Cores do tema do arquivo (12, na ordem do .xlsx: escuro 1, claro 1, escuro 2, claro 2, destaque 1 a 6...). */
   tema?: string[] | undefined;
 }
+
+/** Quantas células a leitura carrega por padrão (cerca de 250 mil linhas de 8 colunas). */
+export const LIMITE_DE_CELULAS = 2_000_000;
 
 export const chave = (l: number, c: number): string => `${l},${c}`;
 

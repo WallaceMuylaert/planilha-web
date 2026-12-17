@@ -9,6 +9,8 @@ import type { TipoRapido } from "./regrasRapidas";
 export type CampoBooleano = "negrito" | "italico" | "sublinhado" | "tachado";
 
 export interface AcoesEdicao {
+  /** Configuração de página: orientação, ajuste, área de impressão e linhas repetidas. */
+  pagina(acao: AcaoPagina): void;
   desfazer(): void;
   refazer(): void;
   salvar(): void;
@@ -105,7 +107,11 @@ export interface AcoesFaixa {
   alternarBarraDeFormula(): void;
   alternarCongelar(): void;
   alternarTema(): void;
+  /** Imprime ou salva em PDF (funciona também só para leitura). */
+  imprimir(): void;
 }
+
+export type AcaoPagina = "paisagem" | "retrato" | "ajustar" | "area" | "limparArea" | "repetir" | "limparRepetir";
 
 export interface EstadoFaixa {
   zoom: number;
@@ -128,6 +134,9 @@ const ICONES: Record<string, string> = {
   funil: "M4 5h16l-6 7v6l-4 2v-8z",
   link: "M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1",
   nota: "M4 4h16v12H9l-5 4z M8 9h8 M8 12h5",
+  imprimir: "M7 9V3h10v6 M7 17H4V9h16v8h-3 M7 13h10v8H7z",
+  orientacao: "M6 3h9l3 3v15H6z M14 3v4h4",
+  area: "M4 4h16v16H4z M4 9h16 M9 4v16",
   tabela: "M3 4h18v16H3zM3 9h18M3 14h18M9 9v11M15 9v11",
   validar: "M4 4h12v4H4zM4 10h7v4H4zM4 16h7v4H4zM13 16l3 3 5-6",
   lupa: "M10.5 4a6.5 6.5 0 110 13 6.5 6.5 0 010-13z M15.5 15.5L20 20",
@@ -393,6 +402,7 @@ export function criarFaixa(a: AcoesFaixa): Faixa {
   const bCab = botao("Cabeçalhos", "Mostra ou esconde as letras das colunas e os números das linhas", a.alternarCabecalhos, { icone: "cabecalhos", grande: true, rotulo: "Cabeçalhos" });
   const bBarra = botao("Barra de fórmulas", "Mostra ou esconde a barra com o conteúdo da célula", a.alternarBarraDeFormula, { texto: "fx", grande: true, rotulo: "Barra de fórmulas" });
   const bTema = botao("Tema escuro", "Alterna entre o tema claro e o escuro", a.alternarTema, { icone: "tema", grande: true, rotulo: "Tema escuro" });
+  const bImprimir = botao("Imprimir", "Imprime a aba ou salva em PDF (Ctrl+P). Usa a área de impressão, se houver", a.imprimir, { icone: "imprimir", grande: true, rotulo: "Imprimir" });
   const bCongelar = botao("Congelar painéis", "Mantém visíveis as linhas acima e as colunas à esquerda da célula selecionada", a.alternarCongelar, { icone: "congelar", grande: true, rotulo: "Congelar painéis" });
 
   const ctl: Partial<Record<"desfazer" | "refazer" | "n" | "i" | "u" | "t" | "esq" | "cen" | "dir" | "topo" | "meio" | "baixo" | "quebra" | "mesclar" | "pincel", HTMLButtonElement>> & {
@@ -521,14 +531,23 @@ export function criarFaixa(a: AcoesFaixa): Faixa {
         grandes("Dispersão", "Gráfico de dispersão (X e Y) com os dados selecionados", "gDispersao", () => ed.grafico("dispersao")),
       ),
     ];
+    const pagina = (rot: string, titulo: string, ic: string, itens: () => ItemMenu[]): HTMLButtonElement =>
+      g(botao(rot, titulo, (e) => menu(e.currentTarget as HTMLElement, itens()), { icone: ic, grande: true, rotulo: rot }));
+    const configPagina = grupo(
+      pagina("Orientação", "Página em pé (retrato) ou deitada (paisagem)", "orientacao", () => [["Retrato", () => ed.pagina("retrato")], ["Paisagem", () => ed.pagina("paisagem")]]),
+      pagina("Área de impressão", "Imprime só as células selecionadas", "area", () => [["Definir área de impressão", () => ed.pagina("area")], ["Limpar área de impressão", () => ed.pagina("limparArea")]]),
+      pagina("Imprimir títulos", "Repete linhas no alto de cada página impressa", "tabela", () => [["Repetir as linhas selecionadas", () => ed.pagina("repetir")], ["Não repetir linhas", () => ed.pagina("limparRepetir")]]),
+      grandes("Ajustar à largura", "Encolhe para caber na largura de uma página (clique de novo para desfazer)", "direita", () => ed.pagina("ajustar")),
+    );
     layout = [
+      configPagina,
       grupo(grandes("Ocultar linhas", "Esconde as linhas da seleção", "ocultar", () => ed.ocultar("linhas", true)), grandes("Reexibir linhas", "Mostra as linhas ocultas ao redor da seleção", "reexibir", () => ed.ocultar("linhas", false)), grandes("Ocultar colunas", "Esconde as colunas da seleção", "ocultar", () => ed.ocultar("colunas", true)), grandes("Reexibir colunas", "Mostra as colunas ocultas ao redor da seleção", "reexibir", () => ed.ocultar("colunas", false))),
     ];
     // "Salvar" fica no começo do Início, antes do restante
     inicio.unshift(grupo(salvar, coluna(ctl.desfazer, ctl.refazer)));
   } else inicio = [grupo(bCopiar)];
 
-  layout = [grupo(bCongelar), grupo(bColunas, bLinhas), ...layout];
+  layout = [grupo(bImprimir), ...layout.slice(0, ed ? 1 : 0), grupo(bCongelar), grupo(bColunas, bLinhas), ...layout.slice(ed ? 1 : 0)];
   const exibir = [grupo(bMenos, bZoom, bMais), grupo(bGrade, bCab, bBarra), grupo(bTema)];
 
   const nomes = ["Início", ...(ed ? ["Inserir", "Dados"] : []), "Layout", "Exibir"];

@@ -1,3 +1,4 @@
+import { LIMITE_DE_CELULAS } from "./model";
 import { serialDeData } from "./datas";
 import { Construtor } from "./construir";
 import type { Aba, Planilha } from "./model";
@@ -193,14 +194,17 @@ export function lerCsv(bytes: Uint8Array | string, opcoes: OpcoesCsv = {}): Plan
   const nome = (opcoes.nome ?? "Planilha1").replace(/^.*[\\/]/, "").replace(/\.[^.]*$/, "").replace(/[[\]:*?/\\]/g, " ").trim().slice(0, 31) || "Planilha1";
   const aba = b.aba(nome);
   const larguras: number[] = [];
-  const max = opcoes.maxCelulas ?? 500_000;
+  const max = opcoes.maxCelulas ?? LIMITE_DE_CELULAS;
   let total = 0;
   for (let l = 0; l < linhas.length; l++) {
     const campos = linhas[l]!;
     for (let c = 0; c < campos.length; c++) {
       const bruto = campos[c]!;
       if (bruto === "") continue;
-      if (++total > max) return b.planilha;
+      if (++total > max) {
+        aba.cortada = true;
+        return b.planilha;
+      }
       const r = inferirTipo(bruto, estilo);
       const est = r.formato ? b.estilo({ formato: r.formato }) : 0;
       b.celula(aba, l, c, r.valor, est);

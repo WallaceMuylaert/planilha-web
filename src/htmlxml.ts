@@ -1,3 +1,4 @@
+import { LIMITE_DE_CELULAS } from "./model";
 import { Construtor } from "./construir";
 import { inferirTipo } from "./csv";
 import { serialDeData } from "./datas";
@@ -137,7 +138,7 @@ export function lerXml2003(texto: string, opcoes: { regiao?: Regiao; maxCelulas?
     estilos.set(id, b.estilo(p));
   }
   let total = 0;
-  const max = opcoes.maxCelulas ?? 500_000;
+  const max = opcoes.maxCelulas ?? LIMITE_DE_CELULAS;
   for (const ws of els(texto, "Worksheet")) {
     const aba = b.aba((attr(ws, "Name") ?? "Planilha").slice(0, 31));
     if (/<(?:\w+:)?Visible>Sheet(Very)?Hidden/.test(ws.miolo)) aba.oculta = /SheetVeryHidden/.test(ws.miolo) ? "veryHidden" : "hidden";
@@ -181,7 +182,10 @@ export function lerXml2003(texto: string, opcoes: { regiao?: Regiao; maxCelulas?
         const md = Number(attr(cell, "MergeDown") ?? 0);
         if (ma || md) aba.mesclagens.push({ l1: l, c1: c, l2: l + md, c2: c + ma });
         if (valor !== null || f || est) {
-          if (++total > max) return b.planilha;
+          if (++total > max) {
+            aba.cortada = true;
+            return b.planilha;
+          }
           b.celula(aba, l, c, valor, estFinal, { ...(tipo === "Error" ? { erro: true } : {}), ...(f ? { formula: formulaDeR1C1(f, l, c) } : {}) });
         }
         c += 1 + ma;

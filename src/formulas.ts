@@ -101,11 +101,15 @@ class Leitor {
     return this.s[this.i] ?? "";
   }
   casa(re: RegExp): RegExpExecArray | null {
-    const r = new RegExp(re.source, "y");
+    let r = PEGAJOSAS.get(re.source);
+    if (!r) PEGAJOSAS.set(re.source, (r = new RegExp(re.source, "y")));
     r.lastIndex = this.i;
     return r.exec(this.s);
   }
 }
+
+// versões "y" (a partir da posição atual) montadas uma vez só: montar a cada token pesava no recálculo
+const PEGAJOSAS = new Map<string, RegExp>();
 
 const NIVEIS: string[][] = [["=", "<>", "<", ">", "<=", ">="], ["&"], ["+", "-"], ["*", "/"], ["^"]];
 
@@ -1502,10 +1506,24 @@ export interface OpcoesRecalculo {
 const valorDaCelula = (cel: Celula | undefined): Escalar => (!cel ? null : cel.erro ? new ErroF(String(cel.valor)) : cel.valor);
 
 /** Recalcula as fórmulas. Funções ainda não suportadas mantêm o valor guardado. Devolve quantas células mudaram. */
+/** Formato e texto do último cálculo de cada célula com fórmula. */
+const FORMATADAS = new WeakMap<Celula, { fmt: string; texto: string; regiao: Regiao }>();
+
+// árvore de cada fórmula guardada entre um recálculo e outro (as árvores não são alteradas depois de prontas)
+const ARVORES = new Map<string, Nodo>();
+function arvoreDe(formula: string): Nodo {
+  let n = ARVORES.get(formula);
+  if (!n) {
+    if (ARVORES.size > 300_000) ARVORES.clear();
+    ARVORES.set(formula, (n = analisar(formula)));
+  }
+  return n;
+}
+
 export function recalcular(p: Planilha, o: OpcoesRecalculo = {}): number {
   const regiao = o.regiao ?? PT_BR;
-  const feito = new Map<string, Escalar>();
-  const emCurso = new Set<string>();
+  const feito = new Map<Celula, Escalar>();
+  const emCurso = new Set<Celula>();
   const ctx: Contexto = {
     p, aba: 0, regiao, agora: o.agora ?? new Date(),
     valorDe(ai, l, c) {
@@ -1513,41 +1531,47 @@ export function recalcular(p: Planilha, o: OpcoesRecalculo = {}): number {
       const cel = aba?.celulas.get(chave(l, c));
       if (!aba || !cel) return null;
       if (cel.formula === undefined || (o.somenteSemValor && cel.valor !== null)) return valorDaCelula(cel);
-      const k = `${ai}:${l},${c}`;
-      if (feito.has(k)) return feito.get(k)!;
-      if (emCurso.has(k)) return E.REF;
-      emCurso.add(k);
+      if (feito.has(cel)) return feito.get(cel)!;
+      if (emCurso.has(cel)) return E.REF;
+      emCurso.add(cel);
       let v: Escalar;
       try {
-        const r = avaliar(analisar(cel.formula), { ...ctx, aba: ai });
+        const r = avaliar(arvoreDe(cel.formula), ai === ctx.aba ? ctx : { ...ctx, aba: ai });
         v = primeiro(r);
       } catch (e) {
         v = e instanceof NaoSuportada ? valorDaCelula(cel) : E.NAME;
       }
-      emCurso.delete(k);
-      feito.set(k, v);
+      emCurso.delete(cel);
+      feito.set(cel, v);
       return v;
     },
   };
   let mudou = 0;
   p.abas.forEach((aba, ai) => {
+    ctx.aba = ai;
     for (const [k, cel] of aba.celulas) {
       if (cel.formula === undefined) continue;
       if (o.somenteSemValor && cel.valor !== null) continue;
-      const [l, c] = k.split(",").map(Number) as [number, number];
-      const v = ctx.valorDe(ai, l, c);
+      const virgula = k.indexOf(",");
+      const v = ctx.valorDe(ai, +k.slice(0, virgula), +k.slice(virgula + 1));
       const fmt = p.estilos[cel.estilo]?.formato ?? "General";
-      const antes = `${String(cel.valor)}|${cel.texto}|${cel.erro ? 1 : 0}`;
       if (ehErro(v)) {
+        if (cel.erro && cel.valor === v.codigo && cel.texto === v.codigo) continue;
         cel.valor = v.codigo;
         cel.texto = v.codigo;
         cel.erro = true;
-      } else {
-        cel.valor = v;
-        delete cel.erro;
-        cel.texto = formatarValor(v, fmt, regiao);
+        mudou++;
+        continue;
       }
-      if (`${String(cel.valor)}|${cel.texto}|${cel.erro ? 1 : 0}` !== antes) mudou++;
+      // mesmo valor e mesmo formato do último cálculo: o texto já está certo (formatar é o que mais pesa)
+      const ultimo = FORMATADAS.get(cel);
+      if (!cel.erro && cel.valor === v && ultimo && ultimo.fmt === fmt && ultimo.texto === cel.texto && ultimo.regiao === regiao) continue;
+      const texto = formatarValor(v, fmt, regiao);
+      if (cel.valor !== v || cel.texto !== texto || cel.erro) mudou++;
+      cel.valor = v;
+      delete cel.erro;
+      cel.texto = texto;
+      FORMATADAS.set(cel, { fmt, texto, regiao });
     }
   });
   return mudou;

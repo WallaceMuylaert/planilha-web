@@ -85,11 +85,17 @@ export interface Comando {
   desfazer(): void;
 }
 
-function recontar(aba: Aba): void {
+/**
+ * Aumenta linhas/colunas usadas para caber as células alteradas (o tamanho só cresce aqui).
+ * Antes varria todas as células da aba a cada mudança: numa planilha de 100 mil linhas, cada edição levava segundos.
+ */
+function recontar(aba: Aba, chaves: Iterable<string>): void {
   let l = 0;
   let c = 0;
-  for (const k of aba.celulas.keys()) {
-    const [kl, kc] = k.split(",").map(Number) as [number, number];
+  for (const k of chaves) {
+    const virgula = k.indexOf(",");
+    const kl = +k.slice(0, virgula);
+    const kc = +k.slice(virgula + 1);
     if (kl + 1 > l) l = kl + 1;
     if (kc + 1 > c) c = kc + 1;
   }
@@ -112,7 +118,9 @@ export function comandoCelulas(rotulo: string, mudancas: Mudanca[]): Comando {
     rotulo,
     fazer() {
       for (const m of mudancas) gravar(m, m.depois);
-      for (const m of mudancas) recontar(m.aba);
+      const porAba = new Map<Aba, string[]>();
+      for (const m of mudancas) if (m.depois) (porAba.get(m.aba) ?? porAba.set(m.aba, []).get(m.aba)!).push(m.chave);
+      for (const [aba, chaves] of porAba) recontar(aba, chaves);
     },
     desfazer() {
       for (const m of [...mudancas].reverse()) gravar(m, m.antes);

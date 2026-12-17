@@ -1,3 +1,4 @@
+import { LIMITE_DE_CELULAS } from "./model";
 import { Construtor } from "./construir";
 import { INDEXADAS } from "./cores";
 import type { Borda, Estilo, Planilha } from "./model";
@@ -174,7 +175,7 @@ export function lerXls(bytes: Uint8Array, opcoes: OpcoesXls = {}): Planilha {
     throw new Error("Esta versão do .xls (Excel 95 ou anterior) ainda não é suportada. Abra no Excel e salve como .xlsx.");
   }
   const b = new Construtor(opcoes.regiao ?? PT_BR);
-  const maxCelulas = opcoes.maxCelulas ?? 500_000;
+  const maxCelulas = opcoes.maxCelulas ?? LIMITE_DE_CELULAS;
 
   const paleta = [...INDEXADAS];
   const fontes: Array<Partial<Estilo>> = [];
@@ -286,7 +287,10 @@ export function lerXls(bytes: Uint8Array, opcoes: OpcoesXls = {}): Planilha {
     let painel: [number, number] = [0, 0];
     let formulaPendente: { l: number; c: number; xf: number } | null = null;
     const pôr = (l: number, c: number, xf: number, valor: string | number | boolean | null, erro = false): void => {
-      if (++total > maxCelulas) return;
+      if (++total > maxCelulas) {
+        aba.cortada = true;
+        return;
+      }
       const est = estiloDoXf(xf);
       const v = typeof valor === "number" && base1904 && /[dmy]/i.test(b.planilha.estilos[est]?.formato.replace(/"[^"]*"|\[[^\]]*\]/g, "") ?? "") ? valor + 1462 : valor;
       b.celula(aba, l, c, v, est, erro ? { erro: true } : {});

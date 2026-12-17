@@ -1,3 +1,4 @@
+import { LIMITE_DE_CELULAS } from "./model";
 import { strFromU8, unzipSync } from "fflate";
 import { Construtor } from "./construir";
 import { serialDeData } from "./datas";
@@ -205,7 +206,7 @@ export function lerOds(bytes: Uint8Array, opcoes: OpcoesOds = {}): Planilha {
   if (!conteudo) throw new Error("Arquivo .ods inválido: falta content.xml.");
   const estilosXml = ler("styles.xml");
   const regiao = opcoes.regiao ?? PT_BR;
-  const maxCelulas = opcoes.maxCelulas ?? 500_000;
+  const maxCelulas = opcoes.maxCelulas ?? LIMITE_DE_CELULAS;
 
   const formatos = new Map([...lerFormatos(estilosXml), ...lerFormatos(conteudo)]);
   const estilosBase = new Map([...lerEstilosDeCelula(estilosXml), ...lerEstilosDeCelula(conteudo)]);
@@ -335,7 +336,10 @@ export function lerOds(bytes: Uint8Array, opcoes: OpcoesOds = {}): Planilha {
       for (let k = 0; k < reps; k++) {
         const ln = l + k;
         for (const ce of celulas) {
-          if (++total > maxCelulas) return b.planilha;
+          if (++total > maxCelulas) {
+            aba.cortada = true;
+            return b.planilha;
+          }
           b.celula(aba, ln, ce.c, ce.valor, ce.estilo, { ...(ce.erro ? { erro: true } : {}), ...(ce.formula ? { formula: ce.formula } : {}), ...(typeof ce.valor === "string" || ce.erro ? { texto: ce.texto || String(ce.valor ?? "") } : {}) });
         }
         for (const mm of mesclas) aba.mesclagens.push({ l1: ln, c1: mm.c, l2: ln + mm.ls - 1, c2: mm.c + mm.cs - 1 });

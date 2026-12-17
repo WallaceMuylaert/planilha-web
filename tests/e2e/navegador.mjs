@@ -800,6 +800,42 @@ console.log("Classificação personalizada");
   await p.close();
 }
 
+console.log("Imprimir / PDF");
+{
+  const p = await abrir();
+  // troca o print() do quadro de impressão por um registro (o diálogo real não abre no navegador de teste)
+  await p.evaluate(() => {
+    window.__impressoes = [];
+    new MutationObserver((ms) => {
+      for (const m of ms) for (const n of m.addedNodes) {
+        if (n instanceof HTMLIFrameElement && n.title === "Impressão") n.contentWindow.print = () => window.__impressoes.push(n.contentDocument.documentElement.outerHTML);
+      }
+    }).observe(document.body, { childList: true });
+  });
+  await clicar(p, 0, 0);
+  await p.keyboard.press("Shift+ArrowRight");
+  await p.keyboard.press("Shift+ArrowDown");
+  await p.getByRole("button", { name: "Layout", exact: true }).click();
+  await p.getByRole("button", { name: "Área de impressão", exact: true }).click();
+  await p.getByRole("button", { name: "Definir área de impressão", exact: true }).click();
+  await p.getByRole("button", { name: "Orientação", exact: true }).click();
+  await p.getByRole("button", { name: "Paisagem", exact: true }).click();
+  const imp = await p.evaluate(() => window.__v.planilha.abas[0].impressao);
+  ok(imp?.paisagem === true && imp?.area?.l2 === 1 && imp?.area?.c2 === 1, `área e orientação definidas (${JSON.stringify(imp)})`);
+  await p.keyboard.press("Control+z");
+  ok(!(await p.evaluate(() => window.__v.planilha.abas[0].impressao?.paisagem)), "Ctrl+Z desfaz a orientação");
+  await p.keyboard.press("Control+p");
+  await p.waitForFunction(() => window.__impressoes.length > 0, null, { timeout: 5000 });
+  const html = await p.evaluate(() => window.__impressoes[0]);
+  const a1 = await p.evaluate(() => window.__v.planilha.abas[0].celulas.get("0,0")?.texto ?? "");
+  ok(html.includes("<table") && (!a1 || html.includes(a1)), "Ctrl+P imprime a área, com o conteúdo das células");
+  ok((html.match(/<tr/g) ?? []).length === 2, "só as 2 linhas da área de impressão");
+  const botao = await p.getByRole("button", { name: "Imprimir", exact: true }).count();
+  ok(botao === 1, "botão Imprimir na guia Layout");
+  ok(p.erros.length === 0, `sem erros no console ${p.erros.join(" | ")}`);
+  await p.close();
+}
+
 console.log("Abrir CSV");
 {
   const p = await abrir();

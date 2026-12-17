@@ -56,7 +56,8 @@ Reply:
     expect(volta.abas[0]!.links).toEqual(p.abas[0]!.links);
     const z = unzipSync(bytes);
     const aba = strFromU8(z["xl/worksheets/sheet1.xml"]!);
-    expect(aba).toMatch(/<hyperlinks>.*<\/hyperlinks><legacyDrawing r:id="rId\d+"\/><\/worksheet>$/);
+    // ordem do Excel: hyperlinks, (pageMargins/pageSetup, que o arquivo de teste tem), legacyDrawing
+    expect(aba).toMatch(/<hyperlinks>.*<\/hyperlinks>(<pageMargins[^>]*\/>)?(<pageSetup[^>]*\/>)?<legacyDrawing r:id="rId\d+"\/><\/worksheet>$/);
     expect(strFromU8(z["xl/drawings/vmlDrawing1.vml"]!)).toContain("<x:Row>0</x:Row><x:Column>0</x:Column>");
     expect(strFromU8(z["xl/worksheets/_rels/sheet1.xml.rels"]!)).toContain('TargetMode="External"');
   });

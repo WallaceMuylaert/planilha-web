@@ -6,6 +6,7 @@ export interface El {
 }
 
 export function decodificar(t: string): string {
+  if (!t.includes("&")) return t;
   return t
     .replace(/&#x([0-9a-f]+);/gi, (_, h: string) => String.fromCodePoint(parseInt(h, 16)))
     .replace(/&#(\d+);/g, (_, d: string) => String.fromCodePoint(Number(d)))
@@ -17,20 +18,32 @@ export function decodificar(t: string): string {
 }
 
 /** Todos os elementos `nome` (com ou sem prefixo), em ordem. Não serve para elementos que se aninham. */
+// expressões montadas uma vez por nome (montar a cada chamada pesava em planilhas grandes)
+const RE_ELS = new Map<string, RegExp>();
+const RE_ATTR = new Map<string, RegExp>();
+
 export function els(xml: string, nome: string): El[] {
-  const re = new RegExp(`<(?:\\w+:)?${nome}(\\s[^>]*?)?(?:/>|>([\\s\\S]*?)</(?:\\w+:)?${nome}>)`, "g");
+  let re = RE_ELS.get(nome);
+  if (!re) RE_ELS.set(nome, (re = new RegExp(`<(?:\\w+:)?${nome}(\\s[^>]*?)?(?:/>|>([\\s\\S]*?)</(?:\\w+:)?${nome}>)`, "g")));
   const saida: El[] = [];
   for (const m of xml.matchAll(re)) saida.push({ attrs: m[1] ?? "", miolo: m[2] ?? "" });
   return saida;
 }
 
 export function primeiro(xml: string, nome: string): El | undefined {
-  return els(xml, nome)[0];
+  if (!RE_ELS.has(nome)) els("", nome);
+  const re = RE_ELS.get(nome)!;
+  re.lastIndex = 0;
+  const m = re.exec(xml);
+  re.lastIndex = 0;
+  return m ? { attrs: m[1] ?? "", miolo: m[2] ?? "" } : undefined;
 }
 
 export function attr(e: El | undefined, nome: string): string | null {
   if (!e) return null;
-  const m = new RegExp(`(?:^|\\s)(?:\\w+:)?${nome}="([^"]*)"`).exec(e.attrs);
+  let re = RE_ATTR.get(nome);
+  if (!re) RE_ATTR.set(nome, (re = new RegExp(`(?:^|\\s)(?:\\w+:)?${nome}="([^"]*)"`)));
+  const m = re.exec(e.attrs);
   return m ? decodificar(m[1] ?? "") : null;
 }
 

@@ -12,6 +12,7 @@ import { localizar, mudancasSubstituir, type OpcoesBusca, type Posicionada } fro
 import { formatoDeGravacao, lerArquivo } from "./arquivo";
 import { escreverCsv } from "./csv";
 import { destinoLocal, urlSegura } from "./notas";
+import { htmlDeImpressao } from "./impressao";
 import { efeitoDaTabela, nomeDeTabelaLivre, tabelaEm } from "./tabela";
 import { mensagemDeErro, opcoesDaLista, validacaoDaCelula, valorValido } from "./validacao";
 import { criarAvaliador, type Avaliador, type Efeito } from "./condicional";
@@ -253,6 +254,7 @@ export class VisualizadorPlanilha {
           alternarCabecalhos: () => this.alternarCabecalhos(),
           alternarBarraDeFormula: () => this.alternarBarraDeFormula(),
           alternarCongelar: () => this.alternarCongelar(),
+          imprimir: () => this.imprimir(),
           alternarTema: () => this.definirTema(this.#nomeTema === "escuro" ? "claro" : "escuro"),
           ...(opcoes.editavel ? { edicao: this.#acoesDeEdicao() } : {}),
         })
@@ -332,6 +334,29 @@ export class VisualizadorPlanilha {
     this.#abaAtual = primeira;
     this.#montarAbas();
     this.#trocarAba(primeira);
+    this.#avisoCortada(p);
+  }
+
+  /** Faixa discreta no alto da grade quando o arquivo era maior que o limite de leitura. */
+  #avisoCortada(p: Planilha): void {
+    this.#raiz.querySelector("[data-aviso-cortada]")?.remove();
+    const cortadas = p.abas.filter((a) => a.cortada).map((a) => a.nome);
+    if (!cortadas.length) return;
+    const aviso = document.createElement("div");
+    aviso.dataset.avisoCortada = "1";
+    aviso.setAttribute("role", "status");
+    Object.assign(aviso.style, { position: "absolute", left: "50%", top: "8px", transform: "translateX(-50%)", zIndex: "800", display: "flex", gap: "10px", alignItems: "center", maxWidth: "90%", padding: "6px 10px", borderRadius: "8px", background: "#FFF4CE", color: "#3B2E00", border: "1px solid #E0C25A", font: "12px system-ui, sans-serif", boxShadow: "0 2px 8px rgba(0,0,0,.15)" });
+    const texto = document.createElement("span");
+    texto.textContent = `Arquivo muito grande: só uma parte foi carregada (${cortadas.join(", ")}). Salvar agora gravaria só essa parte.`;
+    const fechar = document.createElement("button");
+    fechar.type = "button";
+    fechar.textContent = "✕";
+    fechar.setAttribute("aria-label", "Fechar aviso");
+    Object.assign(fechar.style, { border: "none", background: "transparent", cursor: "pointer", font: "inherit", color: "inherit" });
+    fechar.addEventListener("click", () => aviso.remove());
+    aviso.append(texto, fechar);
+    if (getComputedStyle(this.#raiz).position === "static") this.#raiz.style.position = "relative";
+    this.#raiz.append(aviso);
   }
 
   destruir(): void {
@@ -2187,6 +2212,7 @@ export class VisualizadorPlanilha {
 
   #acoesDeEdicao(): AcoesEdicao {
     return {
+      pagina: (acao) => this.configurarImpressao(acao),
       desfazer: () => this.desfazer(),
       refazer: () => this.refazer(),
       salvar: () => this.salvar(),
@@ -2334,6 +2360,11 @@ export class VisualizadorPlanilha {
     }
     if (ctrl && !e.altKey) {
       const t = k.toLowerCase();
+      if (t === "p" && !e.shiftKey) {
+        e.preventDefault();
+        this.imprimir();
+        return;
+      }
       if (t === "f" || (ed && t === "h")) {
         e.preventDefault();
         this.abrirLocalizar(t === "h");
@@ -2864,19 +2895,13 @@ export class VisualizadorPlanilha {
     ctx.stroke();
   }
 
-  #desenharRegiao(
-    ctx: CanvasRenderingContext2D, aba: Aba, estilos: Estilo[], l1: number, l2: number, c1: number, c2: number,
-    fx: (c: number) => number, fy: (l: number) => number, larguraVisivel: number, alturaVisivel: number,
-  ): void {
-    const { x, y } = this.#geo;
-    const larg = (c: number): number => x[c + 1]! - x[c]!;
-    const alt = (l: number): number => y[l + 1]! - y[l]!;
-
+  /** Efeito de tabelas e formatação condicional por célula (o mesmo na tela e na impressão). */
+  #criarEfeito(aba: Aba, estilos: Estilo[]): (l: number, c: number) => Efeito | null {
     const planilha = this.#planilha;
     const avaliar = aba.condicionais?.length && planilha ? (this.#avaliador ??= criarAvaliador(planilha, this.#abaAtual, this.#regiao)) : null;
     const tabelas = aba.tabelas?.length ? aba.tabelas : null;
     const cacheEf = new Map<string, Efeito | null>();
-    const efeito = (l: number, c: number): Efeito | null => {
+    return (l: number, c: number): Efeito | null => {
       if (!tabelas) return avaliar ? avaliar(l, c) : null;
       const k = chave(l, c);
       if (cacheEf.has(k)) return cacheEf.get(k)!;
@@ -2901,6 +2926,84 @@ export class VisualizadorPlanilha {
       cacheEf.set(k, r);
       return r;
     };
+  }
+
+  /** Imprime a aba atual (ou a área de impressão). No diálogo do navegador dá para escolher "Salvar como PDF". */
+  imprimir(): void {
+    const aba = this.#aba;
+    const p = this.#planilha;
+    if (!aba || !p) return;
+    const html = htmlDeImpressao(aba, p.estilos, aba.impressao ?? {}, this.#criarEfeito(aba, p.estilos));
+    const quadro = document.createElement("iframe");
+    quadro.setAttribute("aria-hidden", "true");
+    quadro.title = "Impressão";
+    Object.assign(quadro.style, { position: "fixed", right: "0", bottom: "0", width: "0", height: "0", border: "0", visibility: "hidden" });
+    document.body.append(quadro);
+    const doc = quadro.contentDocument;
+    const janela = quadro.contentWindow;
+    if (!doc || !janela) {
+      quadro.remove();
+      return;
+    }
+    doc.open();
+    doc.write(html);
+    doc.close();
+    const remover = (): void => setTimeout(() => quadro.remove(), 500) as unknown as void;
+    janela.addEventListener("afterprint", remover, { once: true });
+    setTimeout(() => {
+      try {
+        janela.focus();
+        janela.print();
+      } finally {
+        // navegadores sem "afterprint" (ou que imprimem sem bloquear): o quadro some depois de um tempo
+        setTimeout(() => quadro.isConnected && quadro.remove(), 60_000);
+      }
+    }, 50);
+  }
+
+  /**
+   * Muda a configuração de página da aba atual (desfaz com Ctrl+Z).
+   * "area" usa a seleção atual; "limparArea" tira a área; "repetir" repete as linhas selecionadas em cada página.
+   */
+  configurarImpressao(acao: "paisagem" | "retrato" | "ajustar" | "area" | "limparArea" | "repetir" | "limparRepetir"): void {
+    const aba = this.#aba;
+    if (!aba || !this.#opcoes.editavel) return;
+    const antes = aba.impressao ? { ...aba.impressao } : undefined;
+    const novo = { ...(aba.impressao ?? {}) };
+    const r = this.#intervalo;
+    if (acao === "paisagem") novo.paisagem = true;
+    else if (acao === "retrato") delete novo.paisagem;
+    else if (acao === "ajustar") novo.ajustarLargura ? delete novo.ajustarLargura : (novo.ajustarLargura = true);
+    else if (acao === "area") {
+      if (!r) return;
+      novo.area = { ...r };
+    } else if (acao === "limparArea") delete novo.area;
+    else if (acao === "repetir") {
+      if (!r) return;
+      novo.repetirLinhas = { l1: r.l1, l2: r.l2 };
+    } else delete novo.repetirLinhas;
+    const depois = Object.keys(novo).length ? novo : undefined;
+    this.#cancelarEdicao();
+    this.#executar({
+      rotulo: "Configurar página",
+      fazer() {
+        aba.impressao = depois;
+      },
+      desfazer() {
+        aba.impressao = antes;
+      },
+    });
+  }
+
+  #desenharRegiao(
+    ctx: CanvasRenderingContext2D, aba: Aba, estilos: Estilo[], l1: number, l2: number, c1: number, c2: number,
+    fx: (c: number) => number, fy: (l: number) => number, larguraVisivel: number, alturaVisivel: number,
+  ): void {
+    const { x, y } = this.#geo;
+    const larg = (c: number): number => x[c + 1]! - x[c]!;
+    const alt = (l: number): number => y[l + 1]! - y[l]!;
+
+    const efeito = this.#criarEfeito(aba, estilos);
 
     // 1) fundos
     const cobertas = new Set<string>();
