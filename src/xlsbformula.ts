@@ -35,14 +35,14 @@ export interface ContextoFormula {
   /** Célula-base (linha, coluna) para ponteiros relativos de fórmulas compartilhadas. */
   l: number;
   c: number;
+  /** Formato do .xls (BIFF8): referências menores, texto em bytes e sem funções do usuário. */
+  b8?: boolean;
 }
 
 class Desiste extends Error {}
 
 const nomeDeAba = (n: string): string => (/^[A-Za-z_][A-Za-z0-9_.]*$/.test(n) && !/^[A-Za-z]{1,3}\d+$/.test(n) ? n : `'${n.replace(/'/g, "''")}'`);
 
-const MAX_LINHA = 1048575;
-const MAX_COL = 16383;
 
 /** Decodifica o rgce de uma fórmula. Devolve null se algo não for reconhecido. */
 export function decodificarFormula(rgce: Uint8Array, ctx: ContextoFormula): string | null {
@@ -56,6 +56,12 @@ export function decodificarFormula(rgce: Uint8Array, ctx: ContextoFormula): stri
 
 function decodificar(rgce: Uint8Array, ctx: ContextoFormula): string {
   const d = new DataView(rgce.buffer, rgce.byteOffset, rgce.byteLength);
+  const b8 = ctx.b8 === true;
+  const MAX_LINHA = b8 ? 65535 : 1048575;
+  const MAX_COL = b8 ? 255 : 16383;
+  const MASC = b8 ? 0xff : 0x3fff;
+  const lin = (o: number): number => (b8 ? d.getUint16(o, true) : d.getUint32(o, true));
+  const T = b8 ? 2 : 4; // bytes de uma linha
   const pilha: string[] = [];
   const tira = (): string => {
     const x = pilha.pop();
@@ -66,11 +72,11 @@ function decodificar(rgce: Uint8Array, ctx: ContextoFormula): string {
   const celula = (linha: number, col: number, n: boolean): string => {
     const colRel = (col & 0x4000) !== 0;
     const linRel = (col & 0x8000) !== 0;
-    let c = col & 0x3fff;
+    let c = col & MASC;
     let l = linha;
     if (n) {
-      if (colRel) c = (ctx.c + (c & 0x2000 ? c - 0x4000 : c) + 16384) % 16384;
-      if (linRel) l = ctx.l + (linha | 0);
+      if (colRel) c = (ctx.c + (c > MASC / 2 ? c - (MASC + 1) : c) + MASC + 1) % (MASC + 1);
+      if (linRel) l = ctx.l + (b8 ? (linha << 16) >> 16 : linha | 0);
       if (l < 0 || l > MAX_LINHA) throw new Desiste();
     }
     return `${colRel ? "" : "$"}${indiceParaColuna(c)}${linRel ? "" : "$"}${l + 1}`;
@@ -81,14 +87,14 @@ function decodificar(rgce: Uint8Array, ctx: ContextoFormula): string {
     return `${nomeDeAba(nome)}!`;
   };
   const area = (o: number, n: boolean): string => {
-    const l1 = d.getUint32(o, true);
-    const l2 = d.getUint32(o + 4, true);
-    const c1 = d.getUint16(o + 8, true);
-    const c2 = d.getUint16(o + 10, true);
+    const l1 = lin(o);
+    const l2 = lin(o + T);
+    const c1 = d.getUint16(o + 2 * T, true);
+    const c2 = d.getUint16(o + 2 * T + 2, true);
     const abs = !n;
     // coluna ou linha inteira
-    if (abs && l1 === 0 && l2 === MAX_LINHA && (c1 & 0xc000) === 0 && (c2 & 0xc000) === 0) return `$${indiceParaColuna(c1 & 0x3fff)}:$${indiceParaColuna(c2 & 0x3fff)}`;
-    if (abs && (c1 & 0x3fff) === 0 && (c2 & 0x3fff) === MAX_COL && (c1 & 0x8000) === 0 && (c2 & 0x8000) === 0) return `$${l1 + 1}:$${l2 + 1}`;
+    if (abs && l1 === 0 && l2 === MAX_LINHA && (c1 & 0xc000) === 0 && (c2 & 0xc000) === 0) return `$${indiceParaColuna(c1 & MASC)}:$${indiceParaColuna(c2 & MASC)}`;
+    if (abs && (c1 & MASC) === 0 && (c2 & MASC) === MAX_COL && (c1 & 0x8000) === 0 && (c2 & 0x8000) === 0) return `$${l1 + 1}:$${l2 + 1}`;
     return `${celula(l1, c1, n)}:${celula(l2, c2, n)}`;
   };
   let o = 0;
@@ -113,11 +119,19 @@ function decodificar(rgce: Uint8Array, ctx: ContextoFormula): string {
       case 0x15: pilha.push(`(${tira()})`); break;
       case 0x16: pilha.push(""); break;
       case 0x17: {
-        const n = d.getUint16(o, true);
-        o += 2;
         let s = "";
-        for (let i = 0; i < n; i++) s += String.fromCharCode(d.getUint16(o + i * 2, true));
-        o += n * 2;
+        if (b8) {
+          const n = rgce[o]!;
+          const largo = (rgce[o + 1]! & 1) !== 0;
+          o += 2;
+          for (let i = 0; i < n; i++) s += largo ? String.fromCharCode(d.getUint16(o + i * 2, true)) : String.fromCharCode(rgce[o + i]!);
+          o += n * (largo ? 2 : 1);
+        } else {
+          const n = d.getUint16(o, true);
+          o += 2;
+          for (let i = 0; i < n; i++) s += String.fromCharCode(d.getUint16(o + i * 2, true));
+          o += n * 2;
+        }
         pilha.push(`"${s.replace(/"/g, '""')}"`);
         break;
       }
@@ -144,7 +158,8 @@ function decodificar(rgce: Uint8Array, ctx: ContextoFormula): string {
           n = rgce[o]! & 0x7f;
           idx = d.getUint16(o + 1, true);
           o += 3;
-          if (idx & 0x8000) throw new Desiste(); // função do usuário
+          if (b8) idx &= 0x7fff;
+          else if (idx & 0x8000) throw new Desiste(); // função do usuário
         }
         const f = FUNCOES[idx];
         if (!f) throw new Desiste();
@@ -155,25 +170,25 @@ function decodificar(rgce: Uint8Array, ctx: ContextoFormula): string {
         break;
       }
       case 0x24: case 0x2c: { // PtgRef, PtgRefN
-        pilha.push(celula(d.getUint32(o, true), d.getUint16(o + 4, true), classe === 0x2c));
-        o += 6;
+        pilha.push(celula(lin(o), d.getUint16(o + T, true), classe === 0x2c));
+        o += T + 2;
         break;
       }
-      case 0x25: case 0x2d: pilha.push(area(o, classe === 0x2d)); o += 12; break; // PtgArea, PtgAreaN
+      case 0x25: case 0x2d: pilha.push(area(o, classe === 0x2d)); o += (2 * T + 4); break; // PtgArea, PtgAreaN
       // PtgMem*, nomes, matrizes literais e listas de tabela: desiste (default)
-      case 0x2a: o += 6; pilha.push("#REF!"); break;
-      case 0x2b: o += 12; pilha.push("#REF!"); break;
+      case 0x2a: o += T + 2; pilha.push("#REF!"); break;
+      case 0x2b: o += (2 * T + 4); pilha.push("#REF!"); break;
       case 0x3a: case 0x3c: { // PtgRef3d, PtgRefErr3d
         const p = prefixo(d.getUint16(o, true));
-        if (classe === 0x3c) { o += 8; pilha.push(`${p}#REF!`); } else {
-          pilha.push(p + celula(d.getUint32(o + 2, true), d.getUint16(o + 6, true), false));
-          o += 8;
+        if (classe === 0x3c) { o += T + 4; pilha.push(`${p}#REF!`); } else {
+          pilha.push(p + celula(lin(o + 2), d.getUint16(o + 2 + T, true), false));
+          o += T + 4;
         }
         break;
       }
       case 0x3b: case 0x3d: { // PtgArea3d, PtgAreaErr3d
         const p = prefixo(d.getUint16(o, true));
-        if (classe === 0x3d) { o += 14; pilha.push(`${p}#REF!`); } else { pilha.push(p + area(o + 2, false)); o += 14; }
+        if (classe === 0x3d) { o += 2 + (2 * T + 4); pilha.push(`${p}#REF!`); } else { pilha.push(p + area(o + 2, false)); o += 2 + (2 * T + 4); }
         break;
       }
       default:

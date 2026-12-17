@@ -1,7 +1,8 @@
 import { LIMITE_DE_CELULAS } from "./model";
 import { Construtor } from "./construir";
 import { INDEXADAS } from "./cores";
-import type { Borda, Estilo, Planilha } from "./model";
+import type { Borda, Celula, Estilo, Planilha } from "./model";
+import { decodificarFormula } from "./xlsbformula";
 import { FORMATOS_EMBUTIDOS, PT_BR, type Regiao } from "./numfmt";
 
 /** Leitor de .xls (Excel 97-2003, BIFF8 dentro de um arquivo composto OLE): valores, formatos, fontes, cores, bordas, mesclagens, tamanhos e painéis. Fórmulas vêm só com o resultado salvo. */
@@ -184,6 +185,9 @@ export function lerXls(bytes: Uint8Array, opcoes: OpcoesXls = {}): Planilha {
   const sst: string[] = [];
   const abas: Array<{ nome: string; pos: number; oculta: boolean }> = [];
   let base1904 = false;
+  const todasAbas: string[] = [];
+  const supInterna: boolean[] = [];
+  const xtis: Array<{ sup: number; a: number; b: number }> = [];
 
   const cor = (i: number): string | undefined => (i >= 8 && i < 64 ? paleta[i] : i < 8 ? paleta[i] : undefined);
 
@@ -255,12 +259,20 @@ export function lerXls(bytes: Uint8Array, opcoes: OpcoesXls = {}): Planilha {
         for (let i = 0; i < n && !c.fim; i++) sst.push(c.texto());
         break;
       }
+      case 0x01ae: supInterna.push(r.dados.length >= 4 && d.getUint16(2, true) === 0x0401); break; // SupBook: 0x0401 = esta pasta de trabalho
+      case 0x0017: { // ExternSheet: (livro, primeira aba, última aba)
+        const n = d.getUint16(0, true);
+        for (let i = 0; i < n && 2 + i * 6 + 6 <= r.dados.length; i++) xtis.push({ sup: d.getUint16(2 + i * 6, true), a: d.getUint16(4 + i * 6, true), b: d.getUint16(6 + i * 6, true) });
+        break;
+      }
       case 0x0085: {
         const pos = d.getUint32(0, true);
         const tipoAba = r.dados[5]!;
         const cc = new Cursor([r.dados.subarray(6)]);
         // tipo 0 = planilha; gráficos e macros em abas próprias ficam de fora
-        if (tipoAba === 0) abas.push({ nome: cc.texto(true), pos, oculta: r.dados[4]! !== 0 });
+        const nomeAba = cc.texto(true);
+        todasAbas.push(nomeAba);
+        if (tipoAba === 0) abas.push({ nome: nomeAba, pos, oculta: r.dados[4]! !== 0 });
         break;
       }
       default: break;
@@ -276,6 +288,11 @@ export function lerXls(bytes: Uint8Array, opcoes: OpcoesXls = {}): Planilha {
     }
     return e;
   };
+  const nomeDaRef = (i: number): string | null => {
+    const x = xtis[i];
+    if (!x || !supInterna[x.sup] || x.a !== x.b) return null;
+    return todasAbas[x.a] ?? null;
+  };
   const porPosicao = new Map(regs.map((r, i) => [r.pos, i]));
   let total = 0;
   for (const info of abas) {
@@ -285,15 +302,25 @@ export function lerXls(bytes: Uint8Array, opcoes: OpcoesXls = {}): Planilha {
     if (info.oculta) aba.oculta = "hidden";
     let congelado = false;
     let painel: [number, number] = [0, 0];
-    let formulaPendente: { l: number; c: number; xf: number } | null = null;
-    const pôr = (l: number, c: number, xf: number, valor: string | number | boolean | null, erro = false): void => {
+    let formulaPendente: { l: number; c: number; xf: number; rgce: Uint8Array | null } | null = null;
+    const pendentes: Array<{ l: number; c: number; cel: Celula }> = [];
+    const compartilhadas: Array<{ l1: number; l2: number; c1: number; c2: number; rgce: Uint8Array }> = [];
+    const comFormula = (cel: Celula | undefined, l: number, c: number, rgce: Uint8Array | null): void => {
+      if (!cel || !rgce || !rgce.length) return;
+      if (rgce[0] === 0x01) pendentes.push({ l, c, cel });
+      else {
+        const f = decodificarFormula(rgce, { aba: nomeDaRef, l, c, b8: true });
+        if (f) cel.formula = f;
+      }
+    };
+    const pôr = (l: number, c: number, xf: number, valor: string | number | boolean | null, erro = false): Celula | undefined => {
       if (++total > maxCelulas) {
         aba.cortada = true;
-        return;
+        return undefined;
       }
       const est = estiloDoXf(xf);
       const v = typeof valor === "number" && base1904 && /[dmy]/i.test(b.planilha.estilos[est]?.formato.replace(/"[^"]*"|\[[^\]]*\]/g, "") ?? "") ? valor + 1462 : valor;
-      b.celula(aba, l, c, v, est, erro ? { erro: true } : {});
+      return b.celula(aba, l, c, v, est, erro ? { erro: true } : {});
     };
     for (let k2 = inicio + 1; k2 < regs.length; k2++) {
       const r = regs[k2]!;
@@ -323,18 +350,25 @@ export function lerXls(bytes: Uint8Array, opcoes: OpcoesXls = {}): Planilha {
           if (e?.fundo || Object.keys(e?.bordas ?? {}).length) pôr(l, c, xf, null);
           break;
         }
-        case 0x0006: {
+        case 0x0006: { // fórmula: valor salvo (8 bytes), bandeiras, tamanho (2) e a fórmula; emendada em CONTINUE = ignorada
+          const cce = r.dados.length >= 22 ? d.getUint16(20, true) : 0;
+          const rgce = !r.continuacoes.length && 22 + cce <= r.dados.length ? r.dados.subarray(22, 22 + cce) : null;
           if (d.getUint16(12, true) === 0xffff) {
             const t = r.dados[6]!;
-            if (t === 0) formulaPendente = { l, c, xf };
-            else if (t === 1) pôr(l, c, xf, r.dados[8] === 1);
-            else if (t === 2) pôr(l, c, xf, ERROS[r.dados[8]!] ?? "#N/A", true);
-            else pôr(l, c, xf, "");
-          } else pôr(l, c, xf, d.getFloat64(6, true));
+            if (t === 0) formulaPendente = { l, c, xf, rgce };
+            else if (t === 1) comFormula(pôr(l, c, xf, r.dados[8] === 1), l, c, rgce);
+            else if (t === 2) comFormula(pôr(l, c, xf, ERROS[r.dados[8]!] ?? "#N/A", true), l, c, rgce);
+            else comFormula(pôr(l, c, xf, ""), l, c, rgce);
+          } else comFormula(pôr(l, c, xf, d.getFloat64(6, true)), l, c, rgce);
+          break;
+        }
+        case 0x04bc: if (r.dados.length >= 10) { // fórmula compartilhada: intervalo (6), 2 de uso e a fórmula
+          const cce = d.getUint16(8, true);
+          if (!r.continuacoes.length && 10 + cce <= r.dados.length) compartilhadas.push({ l1: d.getUint16(0, true), l2: d.getUint16(2, true), c1: r.dados[4]!, c2: r.dados[5]!, rgce: r.dados.subarray(10, 10 + cce) });
           break;
         }
         case 0x0207: {
-          if (formulaPendente) pôr(formulaPendente.l, formulaPendente.c, formulaPendente.xf, new Cursor([r.dados, ...r.continuacoes]).texto());
+          if (formulaPendente) comFormula(pôr(formulaPendente.l, formulaPendente.c, formulaPendente.xf, new Cursor([r.dados, ...r.continuacoes]).texto()), formulaPendente.l, formulaPendente.c, formulaPendente.rgce);
           formulaPendente = null;
           break;
         }
@@ -372,6 +406,12 @@ export function lerXls(bytes: Uint8Array, opcoes: OpcoesXls = {}): Planilha {
         case 0x0041: painel = [d.getUint16(2, true), d.getUint16(0, true)]; break;
         default: break;
       }
+    }
+    for (const p of pendentes) {
+      const m = compartilhadas.find((x) => p.l >= x.l1 && p.l <= x.l2 && p.c >= x.c1 && p.c <= x.c2);
+      if (!m) continue;
+      const f = decodificarFormula(m.rgce, { aba: nomeDaRef, l: p.l, c: p.c, b8: true });
+      if (f) p.cel.formula = f;
     }
     if (congelado) [aba.congelarLinhas, aba.congelarColunas] = painel;
   }

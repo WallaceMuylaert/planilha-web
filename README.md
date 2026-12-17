@@ -194,7 +194,7 @@ O `e2e` precisa do `npm run dev` ligado e de `PLAYWRIGHT_CHROMIUM=/caminho/do/ch
 
 ## O que ainda não tem
 
-- `.xls` do Excel 95 e arquivos com senha; no `.xlsb`, as fórmulas com nomes definidos ou matrizes literais, os gráficos, as imagens e os links (o `.xlsx` lê tudo isso).
+- `.xls` do Excel 95 e arquivos com senha; nos `.xls` e `.xlsb`, as fórmulas com nomes definidos ou matrizes literais, os gráficos, as imagens e os links (o `.xlsx` lê tudo isso).
 - Fórmulas de matriz dinâmica (`FILTRAR`, `CLASSIFICAR`…); constantes de matriz só com números, textos, lógicos e erros.
 - Formas e caixas de texto, sparklines, tabelas dinâmicas, filtros por condição ("maior que…") de outros programas.
 - Editar séries, eixos e cores de um gráfico pela tela.
