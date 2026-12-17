@@ -1,8 +1,9 @@
-import { chave, type Aba, type Borda, type Celula, type Estilo, type Intervalo, type Flutuante, type RegraCondicional, type Planilha, type Valor } from "./model";
+import { deslocarFiltro } from "./filtro";
+import { chave, type Aba, type Borda, type Celula, type Estilo, type Intervalo, type Flutuante, type RegraCondicional, type Filtro, type Planilha, type Valor } from "./model";
 import { formatarValor, PT_BR, type Regiao } from "./numfmt";
 import { serialDeData } from "./datas";
 import { indiceParaColuna } from "./xlsx";
-import { deslocarReferencias, formulaDeTela } from "./formulas";
+import { deslocarReferencias, formulaDeTela, copiarFormula } from "./formulas";
 
 export { serialDeData };
 
@@ -240,15 +241,17 @@ export function mudancasOrdenar(aba: Aba, i: Intervalo, col: number, crescente: 
 /** Ctrl+D / Ctrl+R: repete a primeira linha (ou coluna) da seleção nas demais. */
 export function mudancasPreencher(aba: Aba, i: Intervalo, sentido: "baixo" | "direita"): Mudanca[] {
   const m: Mudanca[] = [];
+  const copia = (origem: Celula | undefined, dl: number, dc: number): Celula | undefined =>
+    !origem ? undefined : origem.formula === undefined ? { ...origem } : { ...origem, formula: copiarFormula(origem.formula, dl, dc) };
   if (sentido === "baixo") {
     for (let c = i.c1; c <= i.c2; c++) {
       const origem = aba.celulas.get(chave(i.l1, c));
-      for (let l = i.l1 + 1; l <= i.l2; l++) m.push(mudanca(aba, l, c, origem ? { ...origem } : undefined));
+      for (let l = i.l1 + 1; l <= i.l2; l++) m.push(mudanca(aba, l, c, copia(origem, l - i.l1, 0)));
     }
   } else {
     for (let l = i.l1; l <= i.l2; l++) {
       const origem = aba.celulas.get(chave(l, i.c1));
-      for (let c = i.c1 + 1; c <= i.c2; c++) m.push(mudanca(aba, l, c, origem ? { ...origem } : undefined));
+      for (let c = i.c1 + 1; c <= i.c2; c++) m.push(mudanca(aba, l, c, copia(origem, 0, c - i.c1)));
     }
   }
   return m;
@@ -361,6 +364,7 @@ interface FotoAba {
   linhas: number;
   colunas: number;
   condicionais: RegraCondicional[];
+  filtro: Filtro | undefined;
   objetos: Array<[Flutuante, { l: number; c: number }]>;
 }
 
@@ -370,6 +374,7 @@ function foto(a: Aba): FotoAba {
     mesclagens: a.mesclagens.map((m) => ({ ...m })), ocultaLinhas: new Set(a.ocultaLinhas), ocultaColunas: new Set(a.ocultaColunas),
     congelarLinhas: a.congelarLinhas, congelarColunas: a.congelarColunas, linhas: a.linhas, colunas: a.colunas,
     condicionais: [...(a.condicionais ?? [])],
+    filtro: a.filtro,
     objetos: [...(a.graficos ?? []), ...(a.imagens ?? [])].map((o) => [o, { l: o.l, c: o.c }]),
   };
 }
@@ -387,6 +392,7 @@ function restaurar(a: Aba, f: FotoAba): void {
   a.colunas = f.colunas;
   if (a.condicionais || f.condicionais.length) a.condicionais = [...f.condicionais];
   for (const [o, p] of f.objetos) Object.assign(o, p);
+  if (a.filtro || f.filtro) a.filtro = f.filtro;
 }
 
 /** Comando de mudança de estrutura: guarda uma foto antes/depois, então desfazer é sempre exato. */
@@ -498,6 +504,7 @@ function deslocar(aba: Aba, eixo: "l" | "c", em: number, n: number, modo: "inser
       return [{ ...r, intervalos, ...(formulas ? { formulas } : {}) }];
     });
   }
+  if (aba.filtro) aba.filtro = deslocarFiltro(aba.filtro, eixo, em, n, modo);
   for (const o of [...(aba.graficos ?? []), ...(aba.imagens ?? [])]) {
     const i = o[eixo];
     o[eixo] = modo === "inserir" ? (i >= em ? i + n : i) : i < em ? i : Math.max(em, i - n);

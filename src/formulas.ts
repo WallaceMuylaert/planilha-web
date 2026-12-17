@@ -350,6 +350,62 @@ export function deslocarReferencias(formula: string, abaDaFormula: string, abaAl
   return paraTexto(visita(ast));
 }
 
+/** Aplica `f` a cada referência da árvore. */
+function mapearRefs(n: Nodo, f: (x: Extract<Nodo, { t: "ref" | "range" }>) => Nodo): Nodo {
+  const v = (x: Nodo): Nodo => mapearRefs(x, f);
+  switch (n.t) {
+    case "ref": case "range": return f(n);
+    case "un": return { ...n, x: v(n.x) };
+    case "pct": return { ...n, x: v(n.x) };
+    case "bin": return { ...n, a: v(n.a), b: v(n.b) };
+    case "fn": return { ...n, args: n.args.map(v) };
+    default: return n;
+  }
+}
+
+/** Move as referências relativas (sem $), como o Excel ao copiar ou arrastar uma fórmula. */
+export function deslocarRelativas(n: Nodo, dl: number, dc: number): Nodo {
+  return mapearRefs(n, (x) => {
+    // coluna inteira (A:A) não anda para baixo, nem linha inteira (1:1) para o lado
+    const colunaInteira = x.t === "range" && x.a.l === 0 && x.b.l === LIM_L;
+    const linhaInteira = x.t === "range" && x.a.c === 0 && x.b.c === LIM_C;
+    const ponto = (p: Ponto): Ponto => ({ ...p, l: p.absL || colunaInteira ? p.l : p.l + dl, c: p.absC || linhaInteira ? p.c : p.c + dc });
+    const fora = (p: Ponto): boolean => p.l < 0 || p.c < 0 || p.l > LIM_L || p.c > LIM_C;
+    if (x.t === "ref") {
+      const p = ponto(x.p);
+      return fora(p) ? { t: "err", v: "#REF!" } : { ...x, p };
+    }
+    const a = ponto(x.a);
+    const b = ponto(x.b);
+    return fora(a) || fora(b) ? { t: "err", v: "#REF!" } : { ...x, a, b };
+  });
+}
+
+export function copiarFormula(formula: string, dl: number, dc: number): string {
+  try {
+    return paraTexto(deslocarRelativas(analisar(formula), dl, dc));
+  } catch {
+    return formula;
+  }
+}
+
+/** Ajusta as referências quando uma aba é renomeada (`para`) ou excluída (`para` null vira #REF!). */
+export function renomearAbaNaFormula(formula: string, de: string, para: string | null): string {
+  let n: Nodo;
+  try {
+    n = analisar(formula);
+  } catch {
+    return formula;
+  }
+  let mudou = false;
+  const novo = mapearRefs(n, (x) => {
+    if (x.aba === null || x.aba.toLowerCase() !== de.toLowerCase()) return x;
+    mudou = true;
+    return para === null ? { t: "err", v: "#REF!" } : { ...x, aba: para };
+  });
+  return mudou ? paraTexto(novo) : formula;
+}
+
 // ------------------------------------------------------------------ cálculo
 
 class NaoSuportada extends Error {}

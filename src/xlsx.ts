@@ -13,7 +13,7 @@ export interface OpcoesLeitura {
   maxCelulas?: number;
 }
 
-const ESTILO_PADRAO: Estilo = {
+export const ESTILO_PADRAO: Estilo = {
   negrito: false, italico: false, sublinhado: false, tachado: false,
   fonte: "Calibri", tamanho: 11, cor: "#000000", corAutomatica: true, fundo: null,
   alinhamentoH: "general", alinhamentoV: "bottom", quebra: false, formato: "General", bordas: {},
@@ -245,6 +245,23 @@ export function lerXlsx(bytes: Uint8Array, opcoes: OpcoesLeitura = {}): Planilha
       return { l1: x.l, c1: x.c, l2: y.l, c2: y.c };
     });
     if (regras.length) aba.condicionais = regras;
+    const auto = primeiro(xml, "autoFilter");
+    const refFiltro = attr(auto, "ref");
+    if (auto && refFiltro) {
+      const [a, b = a] = refFiltro.split(":") as [string, string?];
+      const x = lerReferencia(a);
+      const y = lerReferencia(b);
+      const colunas = new Map<number, Set<string>>();
+      for (const fc of els(auto.miolo, "filterColumn")) {
+        const lista = primeiro(fc.miolo, "filters");
+        // filtros por condição (maior que, contém...) não são lidos: as linhas seguem ocultas como vieram
+        if (!lista) continue;
+        const marcados = new Set(els(lista.miolo, "filter").map((f) => attr(f, "val") ?? ""));
+        if (attr(lista, "blank") === "1") marcados.add("");
+        colunas.set(x.c + Number(attr(fc, "colId") ?? 0), marcados);
+      }
+      aba.filtro = { intervalo: { l1: x.l, c1: x.c, l2: y.l, c2: y.c }, colunas };
+    }
     abas.push(aba);
   }
   return { abas, estilos };

@@ -14,7 +14,7 @@ export function lerTema(themeXml: string | null): string[] {
   return saida;
 }
 
-const INDEXADAS = [
+export const INDEXADAS = [
   "#000000", "#FFFFFF", "#FF0000", "#00FF00", "#0000FF", "#FFFF00", "#FF00FF", "#00FFFF",
   "#000000", "#FFFFFF", "#FF0000", "#00FF00", "#0000FF", "#FFFF00", "#FF00FF", "#00FFFF",
   "#800000", "#008000", "#000080", "#808000", "#800080", "#008080", "#C0C0C0", "#808080",

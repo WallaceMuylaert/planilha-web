@@ -1,0 +1,109 @@
+import type { Comando } from "./edicao";
+import { renomearAbaNaFormula } from "./formulas";
+import type { Aba, Planilha } from "./model";
+
+/** Criar, renomear e excluir abas, ajustando as fórmulas e os gráficos que apontam para elas. */
+
+export function nomeLivre(p: Planilha): string {
+  const usados = new Set(p.abas.map((a) => a.nome.toLowerCase()));
+  for (let i = p.abas.length + 1; ; i++) if (!usados.has(`planilha${i}`)) return `Planilha${i}`;
+}
+
+/** Regras de nome do Excel. Devolve o motivo da recusa, ou null se pode. */
+export function erroDoNome(p: Planilha, nome: string, atual?: Aba): string | null {
+  const n = nome.trim();
+  if (!n) return "O nome não pode ficar vazio.";
+  if (n.length > 31) return "Use no máximo 31 caracteres.";
+  if (/[[\]:*?/\\]/.test(n) || n.startsWith("'") || n.endsWith("'")) return "O nome não pode ter [ ] : * ? / \\ nem começar ou terminar com apóstrofo.";
+  if (p.abas.some((a) => a !== atual && a.nome.toLowerCase() === n.toLowerCase())) return "Já existe uma aba com esse nome.";
+  return null;
+}
+
+export function abaVazia(nome: string, modelo?: Aba): Aba {
+  return {
+    nome, linhas: 0, colunas: 0, celulas: new Map(), largurasColunas: new Map(), alturasLinhas: new Map(),
+    larguraPadrao: modelo?.larguraPadrao ?? 64, alturaPadrao: modelo?.alturaPadrao ?? 20, mesclagens: [],
+    congelarLinhas: 0, congelarColunas: 0, ocultaLinhas: new Set(), ocultaColunas: new Set(), mostrarGrade: true,
+  };
+}
+
+export function comandoNovaAba(p: Planilha, em: number, aba: Aba): Comando {
+  return {
+    rotulo: "Nova aba",
+    fazer: () => void (p.abas.includes(aba) || p.abas.splice(em, 0, aba)),
+    desfazer: () => {
+      const i = p.abas.indexOf(aba);
+      if (i >= 0) p.abas.splice(i, 1);
+    },
+  };
+}
+
+/** Troca `de` por `para` (null = excluída) em tudo que referencia abas, guardando como desfazer. */
+function trocarReferencias(p: Planilha, de: string, para: string | null): () => void {
+  const desfazer: Array<() => void> = [];
+  const trocar = <T extends object, K extends keyof T>(o: T, k: K): boolean => {
+    const antes = o[k];
+    if (typeof antes !== "string") return false;
+    const depois = renomearAbaNaFormula(antes, de, para);
+    if (depois === antes) return false;
+    o[k] = depois as T[K];
+    desfazer.push(() => void (o[k] = antes));
+    return true;
+  };
+  for (const aba of p.abas) {
+    for (const [k, cel] of aba.celulas) {
+      if (cel.formula === undefined) continue;
+      const copia = { ...cel };
+      if (!trocar(copia as { formula: string }, "formula")) continue;
+      aba.celulas.set(k, copia);
+      desfazer.pop();
+      desfazer.push(() => void aba.celulas.set(k, cel));
+    }
+    for (const g of aba.graficos ?? []) {
+      let mudou = false;
+      for (const s of g.series) for (const k of ["nomeRef", "categorias", "valores", "x"] as const) mudou = trocar(s, k) || mudou;
+      if (!mudou) continue;
+      // o XML original ainda cita o nome antigo: o gráfico é gerado de novo ao salvar
+      const xml = g.xmlOriginal;
+      g.xmlOriginal = undefined;
+      desfazer.push(() => void (g.xmlOriginal = xml));
+    }
+    for (const r of aba.condicionais ?? []) r.formulas?.forEach((_, i) => trocar(r.formulas as unknown as Record<number, string>, i));
+  }
+  return () => {
+    for (const d of desfazer.reverse()) d();
+  };
+}
+
+export function comandoRenomearAba(p: Planilha, aba: Aba, nome: string): Comando {
+  const antigo = aba.nome;
+  const novo = nome.trim();
+  let voltar = (): void => {};
+  return {
+    rotulo: "Renomear aba",
+    fazer() {
+      voltar = trocarReferencias(p, antigo, novo);
+      aba.nome = novo;
+    },
+    desfazer() {
+      voltar();
+      aba.nome = antigo;
+    },
+  };
+}
+
+export function comandoExcluirAba(p: Planilha, aba: Aba): Comando {
+  const em = p.abas.indexOf(aba);
+  let voltar = (): void => {};
+  return {
+    rotulo: "Excluir aba",
+    fazer() {
+      p.abas.splice(p.abas.indexOf(aba), 1);
+      voltar = trocarReferencias(p, aba.nome, null);
+    },
+    desfazer() {
+      voltar();
+      p.abas.splice(em, 0, aba);
+    },
+  };
+}

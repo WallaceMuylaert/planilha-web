@@ -15,3 +15,10 @@ export type { Grafico, SerieGrafico, TipoGrafico, Imagem, Flutuante, RegraCondic
 export { criarAvaliador, type Avaliador, type Efeito } from "./condicional";
 export type { TipoRapido } from "./regrasRapidas";
 export { FONTES_GRATUITAS, carregarFonte, fontesDoComputador, podeLerFontesDoComputador } from "./fontes";
+export type { Filtro } from "./model";
+export { localizar, type OpcoesBusca } from "./localizar";
+export { lerArquivo, detectarFormato, EXTENSOES_DE_PLANILHA, type Formato, type OpcoesArquivo } from "./arquivo";
+export { lerCsv, escreverCsv } from "./csv";
+export { lerOds } from "./ods";
+export { lerXls } from "./xls";
+export { lerHtml, lerXml2003 } from "./htmlxml";

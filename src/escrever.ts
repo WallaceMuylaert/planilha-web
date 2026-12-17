@@ -122,7 +122,18 @@ function xmlAba(aba: Aba, compartilhadas: Map<string, number>, lista: string[], 
     : "";
   const mesclas = aba.mesclagens.map((m) => `<mergeCell ref="${indiceParaColuna(m.c1)}${m.l1 + 1}:${indiceParaColuna(m.c2)}${m.l2 + 1}"/>`);
 
-  return `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><worksheet ${NS} ${NS_R}><sheetViews><sheetView workbookViewId="0"${aba.mostrarGrade ? "" : ' showGridLines="0"'}>${painel}</sheetView></sheetViews><sheetFormatPr defaultRowHeight="${aba.alturaPadrao * 0.75}" defaultColWidth="${larguraEmCaracteres(aba.larguraPadrao)}"/>${cols.length ? `<cols>${cols.join("")}</cols>` : ""}<sheetData>${linhas.join("")}</sheetData>${mesclas.length ? `<mergeCells count="${mesclas.length}">${mesclas.join("")}</mergeCells>` : ""}${condicionais}${temDesenho ? '<drawing r:id="rId1"/>' : ""}</worksheet>`;
+  return `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><worksheet ${NS} ${NS_R}><sheetViews><sheetView workbookViewId="0"${aba.mostrarGrade ? "" : ' showGridLines="0"'}>${painel}</sheetView></sheetViews><sheetFormatPr defaultRowHeight="${aba.alturaPadrao * 0.75}" defaultColWidth="${larguraEmCaracteres(aba.larguraPadrao)}"/>${cols.length ? `<cols>${cols.join("")}</cols>` : ""}<sheetData>${linhas.join("")}</sheetData>${xmlFiltro(aba)}${mesclas.length ? `<mergeCells count="${mesclas.length}">${mesclas.join("")}</mergeCells>` : ""}${condicionais}${temDesenho ? '<drawing r:id="rId1"/>' : ""}</worksheet>`;
+}
+
+function xmlFiltro(aba: Aba): string {
+  const f = aba.filtro;
+  if (!f) return "";
+  const i = f.intervalo;
+  const colunas = [...f.colunas].sort((a, b) => a[0] - b[0]).map(([c, marcados]) => {
+    const itens = [...marcados].filter((t) => t !== "").map((t) => `<filter val="${escaparXml(t)}"/>`).join("");
+    return `<filterColumn colId="${c - i.c1}"><filters${marcados.has("") ? ' blank="1"' : ""}>${itens}</filters></filterColumn>`;
+  });
+  return `<autoFilter ref="${indiceParaColuna(i.c1)}${i.l1 + 1}:${indiceParaColuna(i.c2)}${i.l2 + 1}">${colunas.join("")}</autoFilter>`;
 }
 
 /** Gera os bytes de um .xlsx. */

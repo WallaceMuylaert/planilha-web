@@ -105,6 +105,7 @@ export interface Aba {
   graficos?: Grafico[] | undefined;
   imagens?: Imagem[] | undefined;
   condicionais?: RegraCondicional[] | undefined;
+  filtro?: Filtro | undefined;
 }
 
 export interface Planilha {
@@ -173,4 +174,10 @@ export interface RegraCondicional {
   icones?: string | undefined;
   inverter?: boolean | undefined;
   mostrarValor?: boolean | undefined;
+}
+
+/** Filtro da aba: a primeira linha do intervalo é o cabeçalho. Em cada coluna, os textos que continuam visíveis. */
+export interface Filtro {
+  intervalo: Intervalo;
+  colunas: Map<number, Set<string>>;
 }

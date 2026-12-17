@@ -52,8 +52,8 @@ API: `editavel`, `aoAlterar`, `aoSalvar`, `nomeDoArquivo`; métodos `definirCelu
 
 ## Testes
 
-- `npm test`: ~120 testes de lógica (formatos, leitura e gravação do xlsx, edição, fórmulas, gráficos, histórico, seleção, colar).
-- `npm run e2e`: 103 verificações no navegador de verdade (teclado, mouse, área de transferência, faixa, gráficos, salvar, só leitura, redimensionar, tema). Precisa do `npm run dev` ligado e de `PLAYWRIGHT_CHROMIUM=/caminho/do/chrome`.
+- `npm test`: ~152 testes de lógica (formatos, leitura e gravação do xlsx, edição, fórmulas, gráficos, histórico, seleção, colar).
+- `npm run e2e`: 132 verificações no navegador de verdade (teclado, mouse, área de transferência, faixa, gráficos, salvar, só leitura, redimensionar, tema). Precisa do `npm run dev` ligado e de `PLAYWRIGHT_CHROMIUM=/caminho/do/chrome`.
 
 ## Gráficos
 
@@ -70,6 +70,25 @@ A **formatação condicional** é mostrada e gravada: comparação com valores, 
 - **Do computador:** na lista de fontes, **Usar fontes deste computador…** lê as instaladas (o navegador pede permissão). Só no Chrome/Edge de computador e em página HTTPS ou `localhost`. Os nomes e arquivos não saem do navegador.
 - **Gratuitas:** a lista traz fontes do Google Fonts, baixadas quando usadas. Calibri, Cambria, Arial, Times New Roman e Courier New têm equivalentes de mesma medida (Carlito, Caladea, Arimo, Tinos, Cousine) para o texto ocupar o mesmo espaço onde a original não existe.
 - **Privacidade:** baixar do Google Fonts envia o IP da pessoa ao Google. Só os nomes da lista fixa são pedidos, nunca um nome qualquer vindo do arquivo. Para não acessar a internet: `fontesDaWeb: false`.
+
+## Formatos que abre
+
+`abrir(bytes, nome)` (ou `lerArquivo(bytes, { nome })`) olha o **conteúdo**, não só a extensão:
+
+- **.xlsx / .xlsm / .xltx / .xltm**: completo (estilos, fórmulas, gráficos, imagens, condicional, filtro).
+- **.xls** (Excel 97–2003, BIFF8): valores, fórmulas (resultado salvo), estilos, bordas, mesclagens, larguras, painéis congelados.
+- **.ods** (LibreOffice/OpenOffice): valores, fórmulas, formatos de número, estilos, mesclagens, tamanhos, painéis.
+- **.csv / .tsv / .txt**: separador e codificação (UTF-8, UTF-16, Windows-1252) descobertos sozinhos; linha `sep=`; vírgula ou ponto decimal pelo arquivo; zero à esquerda e números longos (CPF, processo) ficam como texto.
+- **HTML com tabela** e **Planilha XML 2003** (o "xls" que muitos sistemas exportam).
+
+Salvar: CSV/TSV voltam como CSV/TSV (UTF-8 com BOM, para o Excel ler os acentos); os outros formatos são salvos como `.xlsx`. Ainda não abre: `.xlsb`, `.xls` do Excel 95 e arquivos com senha (a mensagem diz o que fazer).
+
+## Abas, localizar, filtro e alça
+
+- **Abas:** `+` cria; duplo clique renomeia; botão direito exclui. As fórmulas acompanham o nome novo (ou viram `#REF!`), e tudo se desfaz.
+- **Localizar e substituir:** Ctrl+F e Ctrl+H (ou a aba Dados). Na leitura, só localizar.
+- **Filtro:** Ctrl+Shift+L ou Dados → Filtro; o ▼ no cabeçalho escolhe os valores e classifica. É gravado no `.xlsx`. Filtros por condição ("maior que…") de outros programas não são lidos.
+- **Alça de preenchimento:** arraste o quadradinho da seleção para continuar números, datas, "Item 1", dias e meses, ou copiar fórmulas; duplo clique preenche até o fim dos dados vizinhos.
 
 ## Faixa de ferramentas
 
@@ -166,10 +185,10 @@ Para ligar: no repositório, **Settings → Pages → Source: GitHub Actions**.
 ## Roteiro (ainda não)
 
 - **Fórmulas**: faltam as de matriz dinâmica, `INDIRETO`/`DESLOC`, financeiras, estatísticas e de data avançadas (`DATADIF`, `DIATRABALHO`…).
-- Formas, sparklines, comentários, hiperlinks, filtros, tabelas dinâmicas.
-- Editar pela barra de fórmulas, preencher arrastando a alça, localizar e substituir, ordenar, filtros e as demais abas da faixa (Inserir, Dados, Fórmulas…).
+- Formas, sparklines, comentários, hiperlinks, filtros por condição, tabelas dinâmicas, validação de dados, imprimir.
+- Formatar como tabela, estilos de célula, recuo e orientação do texto, e as abas Fórmulas e Revisão.
 - Ao salvar, preservar o que o leitor ainda não entende (formas, validação, comentários).
-- A fonte Calibri não vem com o Linux: lá o texto fica um pouco mais largo e pode ser cortado.
+- A Calibri não vem com o Linux: lá é usada a Carlito, de mesma medida, se houver acesso ao Google Fonts.
 - A aparência do desenho no canvas é conferida por captura de tela; o teste no navegador confere o comportamento e algumas cores.
 
 ## Licença

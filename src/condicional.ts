@@ -1,4 +1,4 @@
-import { analisar, avaliar, type Contexto, type Nodo } from "./formulas";
+import { analisar, avaliar, deslocarRelativas, type Contexto, type Nodo } from "./formulas";
 import { chave, type Aba, type Cfvo, type EstiloCondicional, type Intervalo, type Planilha, type RegraCondicional } from "./model";
 import { PT_BR, type Regiao } from "./numfmt";
 
@@ -22,23 +22,6 @@ interface Estatistica {
 
 const dentro = (i: Intervalo, l: number, c: number): boolean => l >= i.l1 && l <= i.l2 && c >= i.c1 && c <= i.c2;
 const chaveValor = (v: Escalar): string => (typeof v === "string" ? v.toLowerCase() : `${typeof v}:${String(v)}`);
-
-/** Desloca as referências relativas (sem $), como o Excel faz ao aplicar a regra em cada célula. */
-function relativo(n: Nodo, dl: number, dc: number): Nodo {
-  const ponto = <T extends { l: number; c: number; absL?: boolean; absC?: boolean }>(p: T): T => ({ ...p, l: p.absL ? p.l : p.l + dl, c: p.absC ? p.c : p.c + dc });
-  switch (n.t) {
-    case "ref": {
-      const p = ponto(n.p);
-      return p.l < 0 || p.c < 0 ? { t: "err", v: "#REF!" } : { ...n, p };
-    }
-    case "range": return { ...n, a: ponto(n.a), b: ponto(n.b) };
-    case "un": return { ...n, x: relativo(n.x, dl, dc) };
-    case "pct": return { ...n, x: relativo(n.x, dl, dc) };
-    case "bin": return { ...n, a: relativo(n.a, dl, dc), b: relativo(n.b, dl, dc) };
-    case "fn": return { ...n, args: n.args.map((a) => relativo(a, dl, dc)) };
-    default: return n;
-  }
-}
 
 function misturar(a: string, b: string, t: number): string {
   const par = (s: string, i: number): number => parseInt(s.slice(1 + i * 2, 3 + i * 2), 16);
@@ -77,7 +60,7 @@ export function criarAvaliador(p: Planilha, abaAtual: number, regiao: Regiao = P
     }
     if (!n) return null;
     try {
-      let v = avaliar(relativo(n, dl, dc), contexto);
+      let v = avaliar(deslocarRelativas(n, dl, dc), contexto);
       while (Array.isArray(v)) v = v[0]?.[0] ?? null;
       return typeof v === "object" && v !== null ? null : v;
     } catch {

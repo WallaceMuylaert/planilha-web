@@ -555,6 +555,108 @@ console.log("Fontes");
   await p.close();
 }
 
+console.log("Abas, localizar, filtro e alça");
+{
+  const p = await abrir();
+  const nomes = () => p.evaluate(() => window.__v.planilha.abas.map((a) => a.nome));
+  const antes = await nomes();
+  await p.getByRole("button", { name: "Nova aba" }).click();
+  ok((await nomes()).length === antes.length + 1, "o + cria uma aba");
+  const nova = (await nomes())[1];
+  const onde = (l, c) => p.evaluate(([l, c]) => { const a = window.__v.planilha.abas[1]; const r = document.querySelector("canvas").getBoundingClientRect(); return { x: r.left + 46 + c * a.larguraPadrao, y: r.top + 24 + l * a.alturaPadrao }; }, [l, c]);
+  const clic = async (l, c, dx = 30, dy = 10) => { const o = await onde(l, c); await p.mouse.click(o.x + dx, o.y + dy); };
+  const txt = (l, c) => p.evaluate(([l, c]) => window.__v.planilha.abas[1].celulas.get(`${l},${c}`)?.texto ?? "", [l, c]);
+  const ocultas = () => p.evaluate(() => [...window.__v.planilha.abas[1].ocultaLinhas]);
+  // renomear pelo duplo clique
+  await p.getByRole("button", { name: nova, exact: true }).dblclick();
+  await p.locator("input[data-pergunta]").fill("Testes");
+  await p.keyboard.press("Enter");
+  ok((await nomes())[1] === "Testes", "duplo clique renomeia a aba");
+  // dados
+  const dados = [["Nome", "UF", "N"], ["Ana", "RJ", "1"], ["Bia", "SP", "2"], ["Caio", "RJ", ""], ["Duda", "SP", ""]];
+  for (let i = 0; i < dados.length; i++) for (let j = 0; j < 3; j++) await p.evaluate(([l, c, t]) => window.__v.definirCelula(l, c, t), [i, j, dados[i][j]]);
+  // alça: seleciona C2:C3 e arrasta até C5
+  await clic(1, 2);
+  await p.keyboard.down("Shift"); await clic(2, 2); await p.keyboard.up("Shift");
+  const canto = await onde(3, 3);
+  await p.mouse.move(canto.x, canto.y);
+  ok((await p.evaluate(() => document.querySelector("canvas").nextElementSibling.style.cursor)) === "crosshair", "cursor vira cruz na alça");
+  await p.mouse.down();
+  await p.mouse.move(canto.x - 30, canto.y + 38, { steps: 5 });
+  await p.mouse.up();
+  ok((await txt(3, 2)) === "3" && (await txt(4, 2)) === "4", "arrastar a alça continua a série");
+  await p.keyboard.press("Control+z");
+  ok((await txt(4, 2)) === "", "Ctrl+Z desfaz o preenchimento");
+  // duplo clique na alça preenche até o fim da coluna vizinha
+  await clic(1, 2);
+  await p.keyboard.down("Shift"); await clic(2, 2); await p.keyboard.up("Shift");
+  await p.mouse.dblclick(canto.x, canto.y);
+  ok((await txt(4, 2)) === "4", "duplo clique na alça preenche até o fim dos dados");
+  // filtro
+  await clic(1, 0);
+  await p.keyboard.press("Control+Shift+L");
+  ok(await p.evaluate(() => !!window.__v.planilha.abas[1].filtro), "Ctrl+Shift+L liga o filtro");
+  await clic(0, 1, 61 - 8, 12); // o botão ▼ fica no canto da célula (largura padrão deste arquivo: 61 px)
+  const caixa = p.getByRole("dialog", { name: "Filtro da coluna" });
+  await caixa.getByLabel("SP", { exact: true }).uncheck();
+  await caixa.getByRole("button", { name: "Aplicar" }).click();
+  ok((await ocultas()).join() === "2,4", "o filtro esconde as linhas desmarcadas");
+  await p.keyboard.press("Control+z");
+  ok((await ocultas()).length === 0, "Ctrl+Z mostra de novo");
+  await p.keyboard.press("Control+Shift+L");
+  ok(await p.evaluate(() => !window.__v.planilha.abas[1].filtro), "Ctrl+Shift+L desliga o filtro");
+  // localizar e substituir
+  await clic(0, 0);
+  await p.keyboard.press("Control+h");
+  await p.getByLabel("Localizar", { exact: true }).fill("rj");
+  ok((await ativa(p))?.l === 1, "localizar leva até a primeira ocorrência");
+  await p.keyboard.press("Enter");
+  ok((await ativa(p))?.l === 3, "Enter vai para a próxima");
+  await p.getByLabel("Substituir por").fill("Rio");
+  await p.getByRole("button", { name: "Substituir tudo" }).click();
+  ok((await txt(1, 1)) === "Rio" && (await txt(3, 1)) === "Rio", "substituir tudo troca as duas");
+  await p.getByLabel("Localizar", { exact: true }).press("Escape");
+  ok((await p.getByRole("search").count()) === 0, "Esc fecha o localizar");
+  // excluir pelo botão direito e desfazer
+  await p.getByRole("button", { name: "Testes", exact: true }).click({ button: "right" });
+  await p.getByRole("menuitem", { name: "Excluir" }).click();
+  ok((await nomes()).length === antes.length, "botão direito exclui a aba");
+  await p.keyboard.press("Control+z");
+  ok((await nomes()).includes("Testes"), "Ctrl+Z traz a aba de volta");
+  ok((await p.getByRole("button", { name: "Testes", exact: true }).count()) === 1, "e o botão dela reaparece");
+  ok(p.erros.length === 0, `sem erros no console ${p.erros.join(" | ")}`);
+  await p.close();
+}
+{
+  const p = await abrir("&editar=0");
+  ok((await p.getByRole("button", { name: "Nova aba" }).count()) === 0, "somente leitura: sem botão de nova aba");
+  const cv = await p.evaluate(() => document.querySelector("canvas").getBoundingClientRect().toJSON());
+  await p.mouse.click(cv.left + 200, cv.top + 100);
+  await p.keyboard.press("Control+f");
+  ok((await p.getByRole("search").count()) === 1 && (await p.getByLabel("Substituir por").count()) === 0, "somente leitura: localizar sim, substituir não");
+  ok(p.erros.length === 0, "sem erros");
+  await p.close();
+}
+
+console.log("Abrir CSV");
+{
+  const p = await abrir();
+  const csv = "Nome;Valor (R$);Data\nMaria Souza;12500,00;2026-12-01\nJoão;11800,50;2026-11-15\n";
+  await p.locator("#grade").evaluate((el, csv) => {
+    const dt = new DataTransfer();
+    dt.items.add(new File([csv], "planilha_teste.csv", { type: "text/csv" }));
+    el.dispatchEvent(new DragEvent("drop", { dataTransfer: dt, bubbles: true, cancelable: true }));
+  }, csv);
+  await p.waitForFunction(() => window.__v.planilha.abas[0].nome === "planilha_teste", null, { timeout: 5000 });
+  ok((await celula(p, 1, 1))?.valor === 12500, "CSV com ; e vírgula decimal abre como números");
+  ok((await celula(p, 2, 0))?.texto === "João", "acentos do CSV certos");
+  await clicar(p, 1, 1);
+  const [download] = await Promise.all([p.waitForEvent("download"), p.keyboard.press("Control+s")]);
+  ok(download.suggestedFilename() === "planilha_teste.csv", "salvar um CSV grava CSV");
+  ok(p.erros.length === 0, `sem erros no console ${p.erros.join(" | ")}`);
+  await p.close();
+}
+
 await b.close();
 console.log(`\n${total - falhas}/${total} verificações ok`);
 process.exit(falhas ? 1 : 0);

@@ -33,6 +33,8 @@ export interface AcoesEdicao {
   ordenar(crescente: boolean): void;
   preencher(sentido: "baixo" | "direita"): void;
   autoSoma(): void;
+  filtro(): void;
+  localizar(substituir: boolean): void;
   grafico(tipo: TipoGrafico): void;
   imagem(): void;
   condicional(tipo: TipoRapido): void;
@@ -114,6 +116,8 @@ export interface Faixa {
 
 /** Ícones (traços de 24x24, estilo contorno). */
 const ICONES: Record<string, string> = {
+  funil: "M4 5h16l-6 7v6l-4 2v-8z",
+  lupa: "M10.5 4a6.5 6.5 0 110 13 6.5 6.5 0 010-13z M15.5 15.5L20 20",
   imagem: "M4 5h16v14H4z M4 16l5-5 4 4 3-3 4 4 M15.5 9h.01",
   condicional: "M4 4h16v16H4z M4 9h16 M4 14h16 M10 4v16 M13 11h5 M13 16.5h3",
   gColuna: "M4 20h16 M6 20v-8h3v8 M11 20V6h3v14 M16 20v-5h3v5",
@@ -455,7 +459,7 @@ export function criarFaixa(a: AcoesFaixa): Faixa {
       ["Barras de dados", () => ed.condicional("barras")], ["Escala de cores", () => ed.condicional("escala")], ["Conjunto de ícones", () => ed.condicional("icones")], "-",
       ["Limpar regras da seleção", () => ed.limparCondicional("selecao")], ["Limpar regras da planilha", () => ed.limparCondicional("planilha")],
     ]), { icone: "condicional", seta: true }));
-    const mOrdenar = g(botao("Classificar e filtrar", "Classificar", (e) => menu(e.currentTarget as HTMLElement, [["Classificar de A a Z", () => ed.ordenar(true)], ["Classificar de Z a A", () => ed.ordenar(false)]]), { icone: "az", rotulo: "Classificar", grande: true, seta: true }));
+    const mOrdenar = g(botao("Classificar e filtrar", "Classificar", (e) => menu(e.currentTarget as HTMLElement, [["Classificar de A a Z", () => ed.ordenar(true)], ["Classificar de Z a A", () => ed.ordenar(false)], "-", ["Filtro (Ctrl+Shift+L)", () => ed.filtro()], ["Localizar (Ctrl+F)", () => ed.localizar(false)], ["Substituir (Ctrl+H)", () => ed.localizar(true)]]), { icone: "az", rotulo: "Classificar", grande: true, seta: true }));
 
     inicio = [
       grupo(colar, coluna(linha(recortar, bCopiar), linha(ctl.pincel))),
@@ -467,6 +471,7 @@ export function criarFaixa(a: AcoesFaixa): Faixa {
     ];
     const grandes = (rot: string, titulo: string, ic: string, acao: () => void): HTMLButtonElement => g(botao(rot, titulo, depois(acao), { icone: ic, grande: true, rotulo: rot }));
     dados = [
+      grupo(grandes("Filtro", "Liga ou desliga o filtro na tabela selecionada (Ctrl+Shift+L)", "funil", () => ed.filtro()), grandes("Localizar", "Localizar e substituir (Ctrl+F / Ctrl+H)", "lupa", () => ed.localizar(true))),
       grupo(grandes("Classificar A→Z", "Ordena as linhas da seleção pela coluna da célula ativa, do menor para o maior", "az", () => ed.ordenar(true)), grandes("Classificar Z→A", "Ordena as linhas da seleção pela coluna da célula ativa, do maior para o menor", "za", () => ed.ordenar(false))),
       grupo(grandes("Para baixo", "Repete a primeira linha da seleção nas outras (Ctrl+D)", "preencherBaixo", () => ed.preencher("baixo")), grandes("À direita", "Repete a primeira coluna da seleção nas outras (Ctrl+R)", "direita", () => ed.preencher("direita"))),
     ];
