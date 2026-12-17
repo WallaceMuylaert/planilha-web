@@ -483,7 +483,7 @@ function lerTabelasDaAba(aba: Aba, caminho: string, xml: string, ler: (p: string
 }
 
 /** Âncora de duas células: o tamanho é a distância entre o canto inicial e o final. */
-function resolverTamanho<T extends Flutuante>(aba: Aba, g: T): T {
+export function resolverTamanho<T extends Flutuante>(aba: Aba, g: T): T {
   const fim = (g as T & { _fim?: { l: number; c: number; dx: number; dy: number } })._fim;
   if (!fim) {
     const p = posicaoAbsoluta(aba, g);

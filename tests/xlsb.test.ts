@@ -1,6 +1,6 @@
 // @ts-ignore sem tipos do node
 import { readFileSync } from "node:fs";
-import { strToU8, zipSync } from "fflate";
+import { strToU8, unzipSync, zipSync } from "fflate";
 import { describe, expect, it } from "vitest";
 import { detectarFormato, lerArquivo } from "../src/arquivo";
 import { lerXlsb } from "../src/xlsb";
@@ -234,7 +234,7 @@ const area = (l1: number, c1: number, l2: number, c2: number): number[] => [...u
 const comFormula = (tipo: number, l: number, c: number, valor: number[], rgce: number[]): number[] => rec(tipo, [...u32(c), ...u32(0), ...valor, ...u16(0), ...u32(rgce.length), ...rgce, ...u32(0)]);
 const fNum = (c: number, v: number, rgce: number[]): number[] => comFormula(0x09, 0, c, f64(v), rgce);
 
-function xlsbComFormulas(linhas: number[][], extras: number[][] = []): Uint8Array {
+function xlsbComFormulas(linhas: number[][], extras: number[][] = [], arquivos: Record<string, Uint8Array> = {}): Uint8Array {
   const workbook = [
     ...rec(0x83, []), ...rec(0x8f, []),
     ...rec(0x9c, [...u32(0), ...u32(1), ...wide("rId1"), ...wide("Dados")]),
@@ -252,6 +252,7 @@ function xlsbComFormulas(linhas: number[][], extras: number[][] = []): Uint8Arra
     "xl/_rels/workbook.bin.rels": strToU8(rels),
     "xl/worksheets/sheet1.bin": new Uint8Array(aba1),
     "xl/worksheets/sheet2.bin": new Uint8Array(aba2),
+    ...arquivos,
   });
 }
 const linhaF = (rw: number): number[] => rec(0x00, [...u32(rw), ...u32(0), ...u16(300), ...u16(0), ...u32(0), 0]);
@@ -319,5 +320,58 @@ describe("xlsb: fórmulas", () => {
     const p = lerXlsb(xlsbComFormulas([linhaF(0), num(0, 5), num(1, 7), fNum(2, 19, [0x44, ...ref(0, 0), 0x44, ...ref(0, 1), 0x1e, ...u16(2), 0x05, 0x03])]));
     recalcular(p);
     expect(p.abas[0]!.celulas.get("0,2")?.valor).toBe(19);
+  });
+});
+
+describe("xlsb: links, imagens e gráficos", () => {
+  const link = (l1: number, l2: number, c1: number, c2: number, rel: string, local: string, dica: string): number[] => rec(0x1ee, [...u32(l1), ...u32(l2), ...u32(c1), ...u32(c2), ...wide(rel), ...wide(local), ...wide(dica), ...wide("")]);
+  const relsAba = (itens: string): Uint8Array => strToU8(`<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">${itens}</Relationships>`);
+
+  it("links externos, internos e com dica; acompanham o intervalo", () => {
+    const p = lerXlsb(xlsbComFormulas(
+      [linhaF(0), num(0, 1), num(1, 2), num(2, 3)],
+      [link(0, 0, 0, 0, "rId1", "", "Abrir o site"), link(0, 0, 1, 1, "", "'Minha aba'!A1", ""), link(1, 2, 0, 0, "rId1", "topo", "")],
+      { "xl/worksheets/_rels/sheet1.bin.rels": relsAba('<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/hyperlink" Target="https://exemplo.com/a" TargetMode="External"/>') },
+    ));
+    const links = p.abas[0]!.links!;
+    expect(links.get("0,0")).toEqual({ url: "https://exemplo.com/a", dica: "Abrir o site" });
+    expect(links.get("0,1")).toEqual({ local: "'Minha aba'!A1" });
+    expect(links.get("1,0")?.url).toBe("https://exemplo.com/a#topo");
+    expect(links.get("2,0")?.url).toBe("https://exemplo.com/a#topo");
+    expect(links.has("3,0")).toBe(false);
+  });
+
+  it("imagem do desenho XML aparece na aba, com os bytes e a posição", () => {
+    const png = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 1, 2, 3]);
+    const desenho = `<xdr:wsDr xmlns:xdr="x" xmlns:a="a" xmlns:r="r"><xdr:oneCellAnchor><xdr:from><xdr:col>2</xdr:col><xdr:colOff>0</xdr:colOff><xdr:row>3</xdr:row><xdr:rowOff>0</xdr:rowOff></xdr:from><xdr:ext cx="1905000" cy="952500"/><xdr:pic><xdr:nvPicPr><xdr:cNvPr id="2" name="Logo"/></xdr:nvPicPr><xdr:blipFill><a:blip r:embed="rId1"/></xdr:blipFill></xdr:pic></xdr:oneCellAnchor></xdr:wsDr>`;
+    const p = lerXlsb(xlsbComFormulas([linhaF(0), num(0, 1)], [], {
+      "xl/worksheets/_rels/sheet1.bin.rels": relsAba('<Relationship Id="rId9" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/drawing" Target="../drawings/drawing1.xml"/>'),
+      "xl/drawings/drawing1.xml": strToU8(desenho),
+      "xl/drawings/_rels/drawing1.xml.rels": relsAba('<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="../media/image1.png"/>'),
+      "xl/media/image1.png": png,
+    }));
+    const im = p.abas[0]!.imagens ?? [];
+    expect(im).toHaveLength(1);
+    expect(im[0]).toMatchObject({ mime: "image/png", nome: "Logo", l: 3, c: 2, largura: 200, altura: 100 });
+    expect([...im[0]!.dados]).toEqual([...png]);
+  });
+
+  it("desenho quebrado não impede abrir a planilha", () => {
+    const p = lerXlsb(xlsbComFormulas([linhaF(0), num(0, 7)], [], {
+      "xl/worksheets/_rels/sheet1.bin.rels": relsAba('<Relationship Id="rId9" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/drawing" Target="../drawings/drawing1.xml"/>'),
+      "xl/drawings/drawing1.xml": strToU8("<xdr:wsDr><xdr:oneCellAnchor><"),
+    }));
+    expect(p.abas[0]!.celulas.get("0,0")?.valor).toBe(7);
+    expect(p.abas[0]!.imagens ?? []).toHaveLength(0);
+  });
+
+  it("gráfico: o desenho e o XML do gráfico de um .xlsx entram no .xlsb e aparecem na aba", () => {
+    const x = unzipSync(new Uint8Array(readFileSync(new URL("./fixtures/graficos.xlsx", import.meta.url))));
+    const arquivos: Record<string, Uint8Array> = {};
+    for (const [nome, dados] of Object.entries(x)) if (/^xl\/(drawings|charts|media)\//.test(nome)) arquivos[nome] = dados;
+    const relAba = Object.keys(x).find((n) => /^xl\/worksheets\/_rels\/sheet1\.xml\.rels$/.test(n));
+    arquivos["xl/worksheets/_rels/sheet1.bin.rels"] = x[relAba!]!;
+    const p = lerXlsb(xlsbComFormulas([linhaF(0), num(0, 1)], [], arquivos));
+    expect((p.abas[0]!.graficos ?? []).length).toBeGreaterThan(0);
   });
 });

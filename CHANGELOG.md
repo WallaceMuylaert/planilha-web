@@ -6,7 +6,7 @@ Segue [Versionamento Semântico](https://semver.org/lang/pt-BR/). Enquanto a ver
 
 ### Novo
 
-- **Formatos:** abre `.xlsb` (pasta de trabalho binária do Excel, com valores, estilos, mesclagens, tamanhos, ocultos e painéis; fórmulas simples lidas como fórmula; as com nomes ou matrizes literais, só com o resultado salvo), `.xls` (Excel 97–2003, com as fórmulas simples lidas como fórmula), `.ods`, `.csv`/`.tsv`/`.txt`, HTML com tabela e Planilha XML 2003, além de `.xlsx`/`.xlsm`. O formato é descoberto pelo conteúdo. CSV e TSV são salvos de volta como CSV e TSV.
+- **Formatos:** abre `.xlsb` (pasta de trabalho binária do Excel, com valores, estilos, mesclagens, tamanhos, ocultos, painéis, links, imagens e gráficos; fórmulas simples lidas como fórmula; as com nomes ou matrizes literais, só com o resultado salvo), `.xls` (Excel 97–2003, com as fórmulas simples lidas como fórmula), `.ods`, `.csv`/`.tsv`/`.txt`, HTML com tabela e Planilha XML 2003, além de `.xlsx`/`.xlsm`. O formato é descoberto pelo conteúdo. CSV e TSV são salvos de volta como CSV e TSV.
 - **Validação de dados:** lista (com seta ▼ e Alt+↓), número, data, hora, tamanho do texto e fórmula; mensagens de entrada e de erro.
 - **Tabelas** (Ctrl+T): estilos do Excel, linhas em faixas, linha de totais, filtro; gravadas como tabelas de verdade.
 - **Notas e links:** notas com balão e triângulo, links externos e internos (com bloqueio de `javascript:`, `file:` e `data:`); acompanham a linha ao classificar.

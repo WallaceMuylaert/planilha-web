@@ -5,14 +5,16 @@ import { LIMITE_DE_CELULAS, type Borda, type Celula, type Estilo, type Planilha,
 import { FORMATOS_EMBUTIDOS, PT_BR, type Regiao } from "./numfmt";
 import { attr, els } from "./xml";
 import { BORDAS, ERROS, HORIZ, rk } from "./xls";
-import { larguraPx } from "./xlsx";
+import { larguraPx, resolverTamanho } from "./xlsx";
+import { lerDesenhosDaAba } from "./leitorGraficos";
+import type { Link } from "./model";
 import { decodificarFormula } from "./xlsbformula";
 
 /**
  * Leitor de .xlsb (pasta de trabalho binária do Excel, BIFF12 dentro de um zip).
  * Lê valores, formatos, fontes, cores (inclusive do tema), preenchimentos, bordas, mesclagens, larguras, alturas,
  * linhas e colunas ocultas, abas ocultas e painéis congelados. Fórmulas simples (operadores, referências, funções comuns, outras abas, compartilhadas) viram texto;
- * as que usam nomes, matrizes literais ou funções fora da tabela ficam só com o resultado salvo. Gráficos, imagens, links e formatação condicional ainda não são lidos.
+ * as que usam nomes, matrizes literais ou funções fora da tabela ficam só com o resultado salvo. Links, imagens e gráficos são lidos (os desenhos são XML, como no .xlsx); formatação condicional, validação e tabelas ainda não.
  */
 
 export interface OpcoesXlsb {
@@ -73,7 +75,7 @@ function corDe(d: DataView, o: number, tema: string[]): string | null {
 export function lerXlsb(bytes: Uint8Array, opcoes: OpcoesXlsb = {}): Planilha {
   let zip: Record<string, Uint8Array>;
   try {
-    zip = unzipSync(bytes, { filter: (f) => /^xl\/(workbook\.bin|_rels\/workbook\.bin\.rels|sharedStrings\.bin|styles\.bin|theme\/theme1\.xml|worksheets\/[^/]+\.bin)$/.test(f.name) });
+    zip = unzipSync(bytes, { filter: (f) => /^xl\/(workbook\.bin|_rels\/workbook\.bin\.rels|sharedStrings\.bin|styles\.bin|theme\/theme1\.xml|worksheets\/[^/]+\.bin|worksheets\/_rels\/[^/]+\.rels|drawings\/[^/]+\.xml|drawings\/_rels\/[^/]+\.rels|charts\/chart[^/]*\.xml|media\/[^/]+)$/.test(f.name) });
   } catch {
     throw new Error("Arquivo .xlsb inválido.");
   }
@@ -234,6 +236,7 @@ export function lerXlsb(bytes: Uint8Array, opcoes: OpcoesXlsb = {}): Planilha {
       const v = typeof valor === "number" && base1904 && /[dmy]/i.test(b.planilha.estilos[est]?.formato.replace(/"[^"]*"|\[[^\]]*\]/g, "") ?? "") ? valor + 1462 : valor;
       return b.celula(aba, linha, c, v, est, erro ? { erro: true } : {});
     };
+    const links = new Map<string, Link>();
     const pendentes: Array<{ l: number; c: number; cel: Celula }> = [];
     const compartilhadas: Array<{ l1: number; l2: number; c1: number; c2: number; rgce: Uint8Array }> = [];
     const comFormula = (cel: Celula | undefined, l: number, c: number, rgce: Uint8Array): void => {
@@ -244,6 +247,10 @@ export function lerXlsb(bytes: Uint8Array, opcoes: OpcoesXlsb = {}): Planilha {
         if (f) cel.formula = f;
       }
     };
+    const relsDaAba = new Map<string, string>();
+    for (const r of els(zip[`xl/${info.alvo.replace(/[^/]+$/, "")}_rels/${info.alvo.replace(/^.*\//, "")}.rels`] ? strFromU8(zip[`xl/${info.alvo.replace(/[^/]+$/, "")}_rels/${info.alvo.replace(/^.*\//, "")}.rels`]!) : "", "Relationship")) {
+      relsDaAba.set(attr(r, "Id") ?? "", attr(r, "Target") ?? "");
+    }
     for (const r of registros(dadosDaAba)) {
       const d = visao(r);
       const n = r.dados.length;
@@ -287,6 +294,23 @@ export function lerXlsb(bytes: Uint8Array, opcoes: OpcoesXlsb = {}): Planilha {
           const cel = r.tipo === 0x0a ? pôr(c, d.getUint32(4, true), d.getUint8(8) === 1) : pôr(c, d.getUint32(4, true), ERROS[d.getUint8(8)] ?? "#N/A", true);
           const cce = d.getUint32(11, true);
           if (15 + cce <= n) comFormula(cel, linha, c, r.dados.subarray(15, 15 + cce));
+          break;
+        }
+        case 0x1ee: if (n >= 20) { // BrtHLink: intervalo, relação do destino externo, local, dica
+          const r1 = textoLargo(d, 16);
+          const loc = textoLargo(d, r1.fim);
+          const dica = textoLargo(d, loc.fim).t;
+          let url = r1.t ? (relsDaAba.get(r1.t) ?? null) : null;
+          let local: string | null = loc.t || null;
+          if (url?.startsWith("#")) { local = url.slice(1); url = null; }
+          if (!url && !local) break;
+          const link: Link = {};
+          if (url) link.url = url + (local ? `#${local}` : "");
+          else if (local) link.local = local;
+          if (dica) link.dica = dica;
+          const l2 = Math.min(d.getUint32(4, true), d.getUint32(0, true) + 999);
+          const c2 = Math.min(d.getUint32(12, true), d.getUint32(8, true) + 99);
+          for (let ll = d.getUint32(0, true); ll <= l2; ll++) for (let cc = d.getUint32(8, true); cc <= c2; cc++) links.set(`${ll},${cc}`, link);
           break;
         }
         case 0x1ab: if (n >= 20) { // BrtShrFmla: intervalo (16) e a fórmula-modelo
@@ -336,6 +360,14 @@ export function lerXlsb(bytes: Uint8Array, opcoes: OpcoesXlsb = {}): Planilha {
         }
         default: break;
       }
+    }
+    if (links.size) aba.links = links;
+    try { // imagens e gráficos ficam em desenhos XML, como no .xlsx
+      const dz = lerDesenhosDaAba(`xl/${info.alvo}`, (c) => (zip[c] ? strFromU8(zip[c]!) : null), (c) => zip[c] ?? null);
+      if (dz.graficos.length) aba.graficos = dz.graficos.map((g) => resolverTamanho(aba, g));
+      if (dz.imagens.length) aba.imagens = dz.imagens.map((g) => resolverTamanho(aba, g));
+    } catch {
+      // desenho mal formado não impede abrir
     }
     // células "como a de cima": usam a fórmula-modelo, deslocada para a própria posição
     for (const p of pendentes) {

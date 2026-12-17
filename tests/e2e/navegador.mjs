@@ -982,6 +982,24 @@ for (const ext of ["xlsb", "xls"]) {
   await p.close();
 }
 
+console.log("Imagem e link do .xlsb");
+{
+  const p = await abrir();
+  const { readFileSync } = await import("node:fs");
+  const b64 = readFileSync(new URL("./../fixtures/midia.xlsb", import.meta.url)).toString("base64");
+  await p.evaluate(async (b64) => { await window.__v.abrir(Uint8Array.from(atob(b64), (c) => c.charCodeAt(0)), "midia.xlsb"); }, b64);
+  const r = await p.evaluate(async () => {
+    const a = window.__v.planilha.abas[0];
+    const im = a.imagens?.[0];
+    const bmp = im ? await createImageBitmap(new Blob([im.dados], { type: im.mime })) : null;
+    return { imagens: a.imagens?.length ?? 0, larg: bmp?.width ?? 0, url: a.links?.get("0,0")?.url, dica: a.links?.get("0,0")?.dica };
+  });
+  ok(r.imagens === 1 && r.larg === 8, `xlsb: a imagem é um PNG que o navegador decodifica (${JSON.stringify(r)})`);
+  ok(r.url === "https://exemplo.com/x" && r.dica === "Abrir", "xlsb: link externo com dica");
+  ok(p.erros.length === 0, `xlsb mídia: sem erros no console ${p.erros.join(" | ")}`);
+  await p.close();
+}
+
 console.log("Abrir arquivo grande (em segundo plano)");
 {
   const p = await abrir();
