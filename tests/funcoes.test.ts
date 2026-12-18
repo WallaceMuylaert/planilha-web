@@ -147,7 +147,8 @@ describe("finanças (conferidas com o Excel)", () => {
 describe("prefixo _xlfn do Excel", () => {
   it("lê funções novas gravadas com prefixo e grava com prefixo", () => {
     expect(paraTexto(analisar("_xlfn.STDEV.S(A1:A4)"))).toBe("_xlfn.STDEV.S(A1:A4)");
-    expect(paraTexto(analisar("_xlfn._xlws.SORT(A1:A4)"))).toBe("SORT(A1:A4)");
+    // o Excel só reconhece SORT e FILTER no arquivo com o prefixo completo; sem ele a fórmula vira #NOME?
+    expect(paraTexto(analisar("_xlfn._xlws.SORT(A1:A4)"))).toBe("_xlfn._xlws.SORT(A1:A4)");
     expect(calc("_xlfn.XLOOKUP(3,A1:A4,C1:C4)")).toBe(30);
     expect(calc("_xlfn.IFS(A1>5,1,TRUE,2)")).toBe(2);
     // digitado em português: vai para o arquivo com o prefixo que o Excel exige

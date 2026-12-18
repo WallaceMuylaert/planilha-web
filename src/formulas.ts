@@ -26,6 +26,14 @@ const PT: Record<string, string> = {
   DATA: "DATE", ANO: "YEAR", MES: "MONTH", DIA: "DAY", "DIA.DA.SEMANA": "WEEKDAY", MED: "MEDIAN", MAIOR: "LARGE", MENOR: "SMALL", SUBSTITUIR: "SUBSTITUTE", LOCALIZAR: "SEARCH",
   PROCURAR: "FIND", MUDAR: "REPLACE", INT: "INT", MOD: "MOD", ABS: "ABS", PI: "PI", REPT: "REPT", UNIRTEXTO: "TEXTJOIN", TETO: "CEILING", ASSOALHO: "FLOOR", TRUNCAR: "TRUNC",
   CLASSIFICAR: "SORT", FILTRAR: "FILTER", "ÚNICO": "UNIQUE", UNICO: "UNIQUE", "SEQUÊNCIA": "SEQUENCE", SEQUENCIA: "SEQUENCE", TRANSPOR: "TRANSPOSE",
+  PERCENTIL: "PERCENTILE", "PERCENTIL.INC": "PERCENTILE.INC", "PERCENTIL.EXC": "PERCENTILE.EXC", QUARTIL: "QUARTILE", "QUARTIL.INC": "QUARTILE.INC", "QUARTIL.EXC": "QUARTILE.EXC",
+  "ORDEM.EQ": "RANK.EQ", "ORDEM.MÉD": "RANK.AVG", "ORDEM.MED": "RANK.AVG", MODO: "MODE", "MODO.SIMPLES": "MODE.SNGL", CORREL: "CORREL", "INCLINAÇÃO": "SLOPE", INCLINACAO: "SLOPE",
+  "INTERCEPÇÃO": "INTERCEPT", INTERCEPCAO: "INTERCEPT", RQUAD: "RSQ", "PREVISÃO": "FORECAST", PREVISAO: "FORECAST", "PREVISÃO.LINEAR": "FORECAST.LINEAR", "PREVISAO.LINEAR": "FORECAST.LINEAR",
+  "MÉDIA.GEOMÉTRICA": "GEOMEAN", "MEDIA.GEOMETRICA": "GEOMEAN", "MÉDIA.HARMÔNICA": "HARMEAN", "MEDIA.HARMONICA": "HARMEAN", "DESV.MÉDIO": "AVEDEV", "DESV.MEDIO": "AVEDEV", DESVQ: "DEVSQ",
+  "COVARIAÇÃO.P": "COVARIANCE.P", "COVARIACAO.P": "COVARIANCE.P", "COVARIAÇÃO.S": "COVARIANCE.S", "COVARIACAO.S": "COVARIANCE.S", COMBIN: "COMBIN", PERMUT: "PERMUT",
+  SENH: "SINH", COSH: "COSH", TANH: "TANH", ASENH: "ASINH", ACOSH: "ACOSH", ATANH: "ATANH", IPGTO: "IPMT", PPGTO: "PPMT", DPD: "SLN", SDA: "SYD", EFETIVA: "EFFECT", NOMINAL: "NOMINAL",
+  CLASSIFICARPOR: "SORTBY", PEGAR: "TAKE", DESCARTAR: "DROP", ESCOLHERCOLS: "CHOOSECOLS", ESCOLHERLINS: "CHOOSEROWS", EMPILHARH: "HSTACK", EMPILHARV: "VSTACK", PARACOL: "TOCOL", PARALIN: "TOROW",
+  CORRESPX: "XMATCH", "MATRIZ.MULT": "MMULT", "DEF.NÚM.DEC": "FIXED", "DEF.NUM.DEC": "FIXED", DIVIDIRTEXTO: "TEXTSPLIT",
   SINAL: "SIGN", LN: "LN", LOG: "LOG", LOG10: "LOG10", EXP: "EXP", ORDEM: "RANK", MULT: "PRODUCT",
   "MÉDIASES": "AVERAGEIFS", "MÁXIMOSES": "MAXIFS", "MÍNIMOSES": "MINIFS", "SENÃODISP": "IFNA", "PARÂMETRO": "SWITCH", OUEXCL: "XOR",
   DATAM: "EDATE", "FIMMÊS": "EOMONTH", DATADIF: "DATEDIF", DIAS: "DAYS", DIATRABALHOTOTAL: "NETWORKDAYS", DIATRABALHO: "WORKDAY",
@@ -50,7 +58,9 @@ export function nomeEmIngles(nome: string): string {
 }
 
 /** Funções que o Excel só reconhece no arquivo com o prefixo "_xlfn." (sem ele, viram #NOME?). */
-const COM_PREFIXO = new Set(["STDEV.S", "STDEV.P", "VAR.S", "VAR.P", "IFS", "IFNA", "SWITCH", "XOR", "MAXIFS", "MINIFS", "CONCAT", "TEXTJOIN", "XLOOKUP", "DAYS", "ISOWEEKNUM", "NUMBERVALUE", "UNICHAR", "UNICODE", "TEXTBEFORE", "TEXTAFTER"]);
+const COM_PREFIXO = new Set(["STDEV.S", "STDEV.P", "VAR.S", "VAR.P", "IFS", "IFNA", "SWITCH", "XOR", "MAXIFS", "MINIFS", "CONCAT", "TEXTJOIN", "XLOOKUP", "DAYS", "ISOWEEKNUM", "NUMBERVALUE", "UNICHAR", "UNICODE", "TEXTBEFORE", "TEXTAFTER", "UNIQUE", "SEQUENCE", "SORTBY", "XMATCH", "TAKE", "DROP", "CHOOSECOLS", "CHOOSEROWS", "HSTACK", "VSTACK", "TOCOL", "TOROW", "TEXTSPLIT", "PERCENTILE.INC", "PERCENTILE.EXC", "QUARTILE.INC", "QUARTILE.EXC", "RANK.EQ", "RANK.AVG", "MODE.SNGL", "COVARIANCE.P", "COVARIANCE.S", "FORECAST.LINEAR"]);
+/** SORT e FILTER levem também o "_xlws.": _xlfn._xlws.SORT. */
+const COM_XLWS = new Set(["SORT", "FILTER"]);
 
 // ------------------------------------------------------------------ análise (texto -> árvore)
 
@@ -526,7 +536,7 @@ export function paraTexto(n: Nodo, modo: Modo = MODO_ARQUIVO, nomes: "en" | "pt"
     }
     case "un": return `${n.op}${rec(n.x, 9)}`;
     case "pct": return `${rec(n.x, 9)}%`;
-    case "fn": return `${nomes === "pt" ? (EN_PARA_PT[n.nome] ?? n.nome) : COM_PREFIXO.has(n.nome) ? `_xlfn.${n.nome}` : n.nome}(${n.args.map((a) => rec(a)).join(modo.sep)})`;
+    case "fn": return `${nomes === "pt" ? (EN_PARA_PT[n.nome] ?? n.nome) : COM_XLWS.has(n.nome) ? `_xlfn._xlws.${n.nome}` : COM_PREFIXO.has(n.nome) ? `_xlfn.${n.nome}` : n.nome}(${n.args.map((a) => rec(a)).join(modo.sep)})`;
     case "bin": {
       const p = prec(n.op);
       const s = `${rec(n.a, p)}${n.op}${rec(n.b, p + 1)}`;
@@ -1081,6 +1091,114 @@ function newton(f: (x: number) => number, x0: number): number | ErroF {
   return E.NUM;
 }
 
+
+// ---- apoio das funções estatísticas e financeiras
+function percentil(a: V | undefined, k: V | undefined, inclusivo: boolean): V {
+  const n = numeros([a ?? null]);
+  const p = paraNumero(k ?? null);
+  if (ehErro(n)) return n;
+  if (ehErro(p)) return p;
+  if (!n.length) return E.NUM;
+  const s = [...n].sort((x, y) => x - y);
+  const r = inclusivo ? p * (s.length - 1) : p * (s.length + 1) - 1;
+  if (inclusivo ? p < 0 || p > 1 : p <= 0 || p >= 1 || r < 0 || r > s.length - 1) return E.NUM;
+  const i = Math.floor(r);
+  return s[i]! + (r - i) * ((s[i + 1] ?? s[i]!) - s[i]!);
+}
+function quartil(a: V | undefined, q: V | undefined, inclusivo: boolean): V {
+  const x = paraNumero(q ?? null);
+  if (ehErro(x)) return x;
+  const i = Math.trunc(x);
+  if (inclusivo ? i < 0 || i > 4 : i < 1 || i > 3) return E.NUM;
+  return percentil(a, i / 4, inclusivo);
+}
+function posto(x: V | undefined, ref: V | undefined, ord: V | undefined, media: boolean): V {
+  const v = paraNumero(x ?? null);
+  const n = numeros([ref ?? null]);
+  if (ehErro(v)) return v;
+  if (ehErro(n)) return n;
+  if (!n.includes(v)) return E.NA;
+  const cresc = ord !== undefined && primeiro(ord) !== null && paraNumero(ord) !== 0;
+  const antes = n.filter((y) => (cresc ? y < v : y > v)).length + 1;
+  if (!media) return antes;
+  const iguais = n.filter((y) => y === v).length;
+  return antes + (iguais - 1) / 2;
+}
+function moda(vs: V[]): V {
+  const n = numeros(vs);
+  if (ehErro(n)) return n;
+  const cont = new Map<number, number>();
+  for (const x of n) cont.set(x, (cont.get(x) ?? 0) + 1);
+  let melhor: number | null = null;
+  let max = 1;
+  for (const [x, k] of cont) if (k > max) {
+    max = k;
+    melhor = x;
+  }
+  return melhor ?? E.NA;
+}
+/** Soma de produtos e médias dos pares (x, y) em que os dois são números; as séries têm de ter o mesmo tamanho. */
+function regressao(a: V | undefined, b: V | undefined, f: (n: { n: number; mx: number; my: number; sxx: number; syy: number; sxy: number }) => number | ErroF): V {
+  if (ehErro(a)) return a;
+  if (ehErro(b)) return b;
+  const xs = achatar(a ?? null);
+  const ys = achatar(b ?? null);
+  if (xs.length !== ys.length) return E.NA;
+  const px: number[] = [];
+  const py: number[] = [];
+  xs.forEach((x, i) => {
+    const y = ys[i];
+    if (typeof x === "number" && typeof y === "number") {
+      px.push(x);
+      py.push(y);
+    }
+  });
+  const n = px.length;
+  if (n < 1) return E.DIV0;
+  const mx = px.reduce((s, v) => s + v, 0) / n;
+  const my = py.reduce((s, v) => s + v, 0) / n;
+  let sxx = 0;
+  let syy = 0;
+  let sxy = 0;
+  for (let i = 0; i < n; i++) {
+    sxx += (px[i]! - mx) ** 2;
+    syy += (py[i]! - my) ** 2;
+    sxy += (px[i]! - mx) * (py[i]! - my);
+  }
+  const r = f({ n, mx, my, sxx, syy, sxy });
+  return typeof r === "number" && !Number.isFinite(r) ? E.DIV0 : r;
+}
+function prestacao(taxa: number, n: number, pv: number, fv: number, tipo: number): number {
+  if (taxa === 0) return -(pv + fv) / n;
+  const f = (1 + taxa) ** n;
+  return -(taxa * (pv * f + fv)) / ((1 + taxa * tipo) * (f - 1));
+}
+function juros(taxa: number, per: number, n: number, pv: number, fv: number, tipo: number): number | ErroF {
+  if (per < 1 || per > n || n <= 0) return E.NUM;
+  if (tipo === 1 && per === 1) return 0;
+  const pmt = prestacao(taxa, n, pv, fv, tipo);
+  const valorFuturo = (k: number, t: number): number => (taxa === 0 ? -(pv + pmt * k) : -(pv * (1 + taxa) ** k + (pmt * (1 + taxa * t) * ((1 + taxa) ** k - 1)) / taxa));
+  return tipo === 1 ? (valorFuturo(per - 2, 1) - pmt) * taxa : valorFuturo(per - 1, 0) * taxa;
+}
+function cortar(m: Escalar[][], nl: V | undefined, nc: V | undefined, pegar: boolean): V {
+  const l = nl === undefined || primeiro(nl) === null ? null : paraNumero(nl);
+  const c = nc === undefined ? null : paraNumero(nc);
+  if (ehErro(l)) return l;
+  if (ehErro(c)) return c;
+  const H = m.length;
+  const W = m[0]?.length ?? 0;
+  const faixa = (n: number | null, total: number): [number, number] => {
+    if (n === null) return [0, total];
+    const k = Math.trunc(n);
+    if (pegar) return k >= 0 ? [0, Math.min(k, total)] : [Math.max(total + k, 0), total];
+    return k >= 0 ? [Math.min(k, total), total] : [0, Math.max(total + k, 0)];
+  };
+  const [l1, l2] = faixa(l, H);
+  const [c1, c2] = faixa(c, W);
+  if (l2 <= l1 || c2 <= c1) return E.VALUE;
+  return m.slice(l1, l2).map((linha) => linha.slice(c1, c2));
+}
+
 const FUNCOES: Record<string, Fn> = {
   SUM: comNum((n) => n.reduce((s, x) => s + x, 0)),
   AVERAGE: comNum((n) => (n.length ? n.reduce((s, x) => s + x, 0) / n.length : E.DIV0)),
@@ -1318,6 +1436,201 @@ const FUNCOES: Record<string, Fn> = {
     if (ehErro(t)) return t;
     const i = procurar(primeiro(alvo ?? null), achatar(lista ?? null), Math.sign(t));
     return i < 0 ? E.NA : i + 1;
+  }),
+  // ---- estatística
+  "PERCENTILE.INC": forte(([a, k]) => percentil(a, k, true)),
+  PERCENTILE: forte(([a, k]) => percentil(a, k, true)),
+  "PERCENTILE.EXC": forte(([a, k]) => percentil(a, k, false)),
+  "QUARTILE.INC": forte(([a, q]) => quartil(a, q, true)),
+  QUARTILE: forte(([a, q]) => quartil(a, q, true)),
+  "QUARTILE.EXC": forte(([a, q]) => quartil(a, q, false)),
+  "RANK.EQ": forte(([x, ref, ord]) => posto(x, ref, ord, false)),
+  "RANK.AVG": forte(([x, ref, ord]) => posto(x, ref, ord, true)),
+  MODE: forte((vs) => moda(vs)),
+  "MODE.SNGL": forte((vs) => moda(vs)),
+  CORREL: forte(([a, b]) => regressao(a, b, (n) => n.sxy / Math.sqrt(n.sxx * n.syy))),
+  SLOPE: forte(([y, x]) => regressao(x, y, (n) => n.sxy / n.sxx)),
+  INTERCEPT: forte(([y, x]) => regressao(x, y, (n) => n.my - (n.sxy / n.sxx) * n.mx)),
+  RSQ: forte(([y, x]) => regressao(x, y, (n) => (n.sxy * n.sxy) / (n.sxx * n.syy))),
+  "COVARIANCE.P": forte(([a, b]) => regressao(a, b, (n) => n.sxy / n.n)),
+  "COVARIANCE.S": forte(([a, b]) => regressao(a, b, (n) => (n.n < 2 ? E.DIV0 : n.sxy / (n.n - 1)))),
+  FORECAST: forte(([x, y, xs]) => {
+    const alvo = paraNumero(x ?? null);
+    if (ehErro(alvo)) return alvo;
+    return regressao(xs, y, (n) => n.my + (n.sxy / n.sxx) * (alvo - n.mx));
+  }),
+  "FORECAST.LINEAR": (a, c) => FUNCOES.FORECAST!(a, c),
+  GEOMEAN: comNum((n) => (!n.length || n.some((x) => x <= 0) ? E.NUM : Math.exp(n.reduce((s, x) => s + Math.log(x), 0) / n.length)), false),
+  HARMEAN: comNum((n) => (!n.length || n.some((x) => x <= 0) ? E.NUM : n.length / n.reduce((s, x) => s + 1 / x, 0)), false),
+  AVEDEV: comNum((n) => {
+    if (!n.length) return E.NUM;
+    const m = n.reduce((s, x) => s + x, 0) / n.length;
+    return n.reduce((s, x) => s + Math.abs(x - m), 0) / n.length;
+  }, false),
+  DEVSQ: comNum((n) => {
+    if (!n.length) return E.NUM;
+    const m = n.reduce((s, x) => s + x, 0) / n.length;
+    return n.reduce((s, x) => s + (x - m) ** 2, 0);
+  }, false),
+  // ---- matemática
+  COMBIN: dois((n, k) => {
+    n = Math.trunc(n);
+    k = Math.trunc(k);
+    if (n < 0 || k < 0 || k > n) return E.NUM;
+    let r = 1;
+    for (let i = 1; i <= Math.min(k, n - k); i++) r = (r * (n - i + 1)) / i;
+    return Math.round(r);
+  }),
+  PERMUT: dois((n, k) => {
+    n = Math.trunc(n);
+    k = Math.trunc(k);
+    if (n < 0 || k < 0 || k > n) return E.NUM;
+    let r = 1;
+    for (let i = 0; i < k; i++) r *= n - i;
+    return r;
+  }),
+  SINH: um(Math.sinh),
+  COSH: um(Math.cosh),
+  TANH: um(Math.tanh),
+  ASINH: um(Math.asinh),
+  ACOSH: um((x) => (x < 1 ? E.NUM : Math.acosh(x))),
+  ATANH: um((x) => (Math.abs(x) >= 1 ? E.NUM : Math.atanh(x))),
+  // ---- financeiras
+  IPMT: forte((vs) => financeira(vs, 4, ([taxa, per, n, pv, fv = 0, tipo = 0]) => juros(taxa!, per!, n!, pv!, fv, tipo))),
+  PPMT: forte((vs) => financeira(vs, 4, ([taxa, per, n, pv, fv = 0, tipo = 0]) => {
+    const j = juros(taxa!, per!, n!, pv!, fv, tipo);
+    if (ehErro(j)) return j;
+    return prestacao(taxa!, n!, pv!, fv, tipo) - j;
+  })),
+  SLN: forte((vs) => financeira(vs, 3, ([custo, residual, vida]) => (vida === 0 ? E.DIV0 : (custo! - residual!) / vida!))),
+  SYD: forte((vs) => financeira(vs, 4, ([custo, residual, vida, per]) => (vida! <= 0 || per! < 1 || per! > vida! ? E.NUM : ((custo! - residual!) * (vida! - per! + 1) * 2) / (vida! * (vida! + 1))))),
+  EFFECT: forte((vs) => financeira(vs, 2, ([nominal, np]) => (nominal! <= 0 || Math.trunc(np!) < 1 ? E.NUM : (1 + nominal! / Math.trunc(np!)) ** Math.trunc(np!) - 1))),
+  NOMINAL: forte((vs) => financeira(vs, 2, ([efetiva, np]) => (efetiva! <= 0 || Math.trunc(np!) < 1 ? E.NUM : Math.trunc(np!) * ((1 + efetiva!) ** (1 / Math.trunc(np!)) - 1)))),
+  // ---- procura e texto
+  XMATCH: forte(([x, lista, modo, busca]) => {
+    const m = modo === undefined ? 0 : paraNumero(modo);
+    const s = busca === undefined ? 1 : paraNumero(busca);
+    if (ehErro(m)) return m;
+    if (ehErro(s)) return s;
+    const alvo = primeiro(x ?? null);
+    const itens = achatar(lista ?? null);
+    const ordem = Math.abs(s) === 1 ? (s === 1 ? itens.map((_, i) => i) : itens.map((_, i) => itens.length - 1 - i)) : itens.map((_, i) => i);
+    const igual = (v: Escalar): boolean => v !== null && typeof v === typeof alvo && comparar(v, alvo) === 0;
+    for (const i of ordem) if (igual(itens[i]!)) return i + 1;
+    if (m === 0) return E.NA;
+    if (m !== -1 && m !== 1) return E.VALUE;
+    let melhor = -1;
+    for (const i of ordem) {
+      const v = itens[i]!;
+      if (v === null || typeof v !== typeof alvo) continue;
+      const k = comparar(v, alvo);
+      if (m === -1 ? k < 0 : k > 0) if (melhor < 0 || (m === -1 ? comparar(v, itens[melhor]!) > 0 : comparar(v, itens[melhor]!) < 0)) melhor = i;
+    }
+    return melhor < 0 ? E.NA : melhor + 1;
+  }),
+  FIXED: forte(([n, dec, semMilhar], c) => {
+    const x = paraNumero(n ?? null);
+    const d = dec === undefined ? 2 : paraNumero(dec);
+    if (ehErro(x)) return x;
+    if (ehErro(d)) return d;
+    const sem = semMilhar !== undefined && paraBool(semMilhar) === true;
+    const casas = Math.max(0, Math.trunc(d));
+    const r = arred(x, Math.trunc(d), "r");
+    return formatarValor(r, `${sem ? "0" : "#,##0"}${casas ? "." + "0".repeat(casas) : ""}`, c.regiao);
+  }),
+  // ---- matrizes
+  MMULT: forte(([a, b]) => {
+    if (ehErro(a)) return a;
+    if (ehErro(b)) return b;
+    const A = matriz(a ?? null);
+    const B = matriz(b ?? null);
+    const k = A[0]?.length ?? 0;
+    if (!k || B.length !== k) return E.VALUE;
+    const out: Escalar[][] = [];
+    for (let i = 0; i < A.length; i++) {
+      const linha: Escalar[] = [];
+      for (let j = 0; j < (B[0]?.length ?? 0); j++) {
+        let s = 0;
+        for (let t = 0; t < k; t++) {
+          const x = A[i]![t];
+          const y = B[t]![j];
+          if (typeof x !== "number" || typeof y !== "number") return E.VALUE;
+          s += x * y;
+        }
+        linha.push(s);
+      }
+      out.push(linha);
+    }
+    return out;
+  }),
+  HSTACK: forte((vs) => {
+    const ms = vs.map(matriz);
+    const altura = Math.max(...ms.map((m) => m.length));
+    return Array.from({ length: altura }, (_, i) => ms.flatMap((m) => (m[0] ?? [null]).map((_, j) => (i < m.length ? (m[i]![j] ?? null) : E.NA))));
+  }),
+  VSTACK: forte((vs) => {
+    const ms = vs.map(matriz);
+    const largura = Math.max(...ms.map((m) => m[0]?.length ?? 0));
+    return ms.flatMap((m) => m.map((linha) => Array.from({ length: largura }, (_, j) => (j < linha.length ? (linha[j] ?? null) : E.NA))));
+  }),
+  TOCOL: forte(([x]) => matriz(x ?? null).flat().map((v) => [v])),
+  TOROW: forte(([x]) => [matriz(x ?? null).flat()]),
+  TAKE: forte(([x, nl, nc]) => cortar(matriz(x ?? null), nl, nc, true)),
+  DROP: forte(([x, nl, nc]) => cortar(matriz(x ?? null), nl, nc, false)),
+  CHOOSECOLS: forte(([x, ...cols]) => {
+    const m = matriz(x ?? null);
+    const idx = cols.flatMap((c) => achatar(c)).map((c) => paraNumero(c));
+    for (const i of idx) if (ehErro(i)) return i;
+    const w = m[0]?.length ?? 0;
+    const sel = (idx as number[]).map((i) => (i < 0 ? w + i : i - 1));
+    if (!sel.length || sel.some((i) => !Number.isInteger(i) || i < 0 || i >= w)) return E.VALUE;
+    return m.map((linha) => sel.map((i) => linha[i] ?? null));
+  }),
+  CHOOSEROWS: forte(([x, ...ls]) => {
+    const m = matriz(x ?? null);
+    const idx = ls.flatMap((c) => achatar(c)).map((c) => paraNumero(c));
+    for (const i of idx) if (ehErro(i)) return i;
+    const sel = (idx as number[]).map((i) => (i < 0 ? m.length + i : i - 1));
+    if (!sel.length || sel.some((i) => !Number.isInteger(i) || i < 0 || i >= m.length)) return E.VALUE;
+    return sel.map((i) => m[i]!);
+  }),
+  SORTBY: forte(([x, ...resto]) => {
+    if (ehErro(x)) return x;
+    const m = matriz(x ?? null);
+    const chaves: Array<{ v: Escalar[]; o: number }> = [];
+    for (let i = 0; i < resto.length; i += 2) {
+      const v = matriz(resto[i] ?? null).flat();
+      const o = resto[i + 1] === undefined ? 1 : paraNumero(resto[i + 1]!);
+      if (ehErro(o)) return o;
+      if (v.length !== m.length || (o !== 1 && o !== -1)) return E.VALUE;
+      chaves.push({ v, o });
+    }
+    if (!chaves.length) return E.VALUE;
+    const peso = (v: Escalar): number => (v instanceof ErroF ? 3 : v === null ? 2 : 0);
+    return m
+      .map((linha, i) => ({ linha, i }))
+      .sort((a, b) => {
+        for (const k of chaves) {
+          const va = k.v[a.i] ?? null;
+          const vb = k.v[b.i] ?? null;
+          const d = peso(va) || peso(vb) ? peso(va) - peso(vb) : k.o * comparar(va, vb);
+          if (d) return d;
+        }
+        return a.i - b.i;
+      })
+      .map((x) => x.linha);
+  }),
+  TEXTSPLIT: forte(([t, colSep, linSep], c) => {
+    const s = paraTextoV(t ?? null, c.regiao);
+    if (ehErro(s)) return s;
+    const cs = colSep === undefined ? null : paraTextoV(colSep, c.regiao);
+    const ls = linSep === undefined ? null : paraTextoV(linSep, c.regiao);
+    if (ehErro(cs) || ehErro(ls)) return E.VALUE;
+    if (!cs && !ls) return E.VALUE;
+    const linhas = ls ? s.split(ls) : [s];
+    const m = linhas.map((l) => (cs ? l.split(cs) : [l]));
+    const w = Math.max(...m.map((r) => r.length));
+    return m.map((r) => Array.from({ length: w }, (_, j) => r[j] ?? E.NA));
   }),
   TRANSPOSE: forte(([x]) => {
     const m = matriz(x ?? null);
@@ -1875,7 +2188,9 @@ function arvoreDe(formula: string): Nodo {
 }
 
 /** Funções cujo resultado, se for uma matriz, se espalha pelas células vizinhas (derrame). */
-const RAIZ_DERRAMA = new Set(["SORT", "FILTER", "UNIQUE", "SEQUENCE", "TRANSPOSE"]);
+const RAIZ_DERRAMA = new Set(["SORT", "FILTER", "UNIQUE", "SEQUENCE", "TRANSPOSE", "SORTBY", "TAKE", "DROP", "CHOOSECOLS", "CHOOSEROWS", "HSTACK", "VSTACK", "TOCOL", "TOROW", "TEXTSPLIT", "MMULT"]);
+/** Teste barato antes de analisar a fórmula: só quem cita uma dessas funções pode derramar. */
+const PODE_DERRAMAR = /(?:SORT|FILTER|UNIQUE|SEQUENCE|TRANSPOSE|SORTBY|TAKE|DROP|CHOOSECOLS|CHOOSEROWS|HSTACK|VSTACK|TOCOL|TOROW|TEXTSPLIT|MMULT)\(/;
 const raizDerrama = (formula: string): boolean => {
   try {
     const n = arvoreDe(formula);
@@ -2029,16 +2344,20 @@ export function recalcular(p: Planilha, o: OpcoesRecalculo = {}): number {
     for (const e of afetadas) atualizar(e.ai, e.l, e.c, e.cel);
   } else {
     // as que derramam primeiro: as outras fórmulas já enxergam as células preenchidas
-    for (const fase of [0, 1]) {
-      p.abas.forEach((aba, ai) => {
-        for (const [k, cel] of [...aba.celulas]) {
-          if (cel.formula === undefined) continue;
-          if ((cel.derrame !== undefined || raizDerrama(cel.formula)) !== (fase === 0)) continue;
-          if (o.somenteSemValor && cel.valor !== null) continue;
-          const virgula = k.indexOf(",");
-          atualizar(ai, +k.slice(0, virgula), +k.slice(virgula + 1), cel);
-        }
-      });
+    const primeiras: Array<[number, string, Celula]> = [];
+    const depois: Array<[number, string, Celula]> = [];
+    p.abas.forEach((aba, ai) => {
+      for (const [k, cel] of aba.celulas) {
+        if (cel.formula === undefined) continue;
+        if (o.somenteSemValor && cel.valor !== null) continue;
+        (cel.derrame !== undefined || (PODE_DERRAMAR.test(cel.formula) && raizDerrama(cel.formula)) ? primeiras : depois).push([ai, k, cel]);
+      }
+    });
+    for (const lista of [primeiras, depois]) {
+      for (const [ai, k, cel] of lista) {
+        const virgula = k.indexOf(",");
+        atualizar(ai, +k.slice(0, virgula), +k.slice(virgula + 1), cel);
+      }
     }
   }
   // o primeiro derrame da pasta: as vizinhas já calculadas podem ter lido antes de ele chegar
