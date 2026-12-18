@@ -143,6 +143,14 @@ export interface ConfigImpressao {
   /** Cabeçalho e rodapé no formato do Excel (`&LEsq&CCentro&RDir`, `&P` página, `&N` total, `&D` data, `&A` aba, `&F` arquivo). */
   cabecalho?: string | undefined;
   rodape?: string | undefined;
+  /** Primeira página com cabeçalho e rodapé próprios (podem ficar vazios). */
+  primeiraDiferente?: boolean | undefined;
+  cabecalhoPrimeira?: string | undefined;
+  rodapePrimeira?: string | undefined;
+  /** Páginas pares com cabeçalho e rodapé próprios (podem ficar vazios). */
+  paresDiferentes?: boolean | undefined;
+  cabecalhoPar?: string | undefined;
+  rodapePar?: string | undefined;
   /** Margens em polegadas, como no .xlsx. */
   margens?: { esq: number; dir: number; cima: number; baixo: number } | undefined;
 }

@@ -13,9 +13,10 @@ Segue [Versionamento Semântico](https://semver.org/lang/pt-BR/). Enquanto a ver
 - **Abas ocultas** (ocultar e reexibir); continuam no arquivo.
 - **Recuo e orientação do texto:** aumentar e diminuir recuo; texto inclinado (±45°), girado (±90°) e empilhado; a linha cresce para o texto inclinado caber. Lido e gravado no `.xlsx` e lido no `.xlsb`; na impressão saem o recuo, o texto de lado e o empilhado.
 - **Colar com fórmulas e formatos** dentro da planilha, **colar especial** (valores, fórmulas, formatos) e **menu de botão direito** nas células.
-- **Cabeçalho e rodapé de impressão** (guia Layout): esquerda, centro e direita, com número da página, total, data, aba e arquivo; lidos e gravados no `.xlsx`.
-- **Nomes definidos:** `=SOMA(Vendas)`; criados pela caixa de nome ou pelo **gerenciador de nomes** (Ctrl+F3: lista, cria, troca e exclui), globais ou de uma aba, lidos e gravados no `.xlsx`, acompanham inserir/excluir e renomear aba; também lidos do `.xls` e do `.xlsb`.
+- **Cabeçalho e rodapé de impressão** (guia Layout): esquerda, centro e direita, com número da página, total, data, aba e arquivo, e opção de primeira página e páginas pares diferentes; lidos e gravados no `.xlsx`.
+- **Nomes definidos:** `=SOMA(Vendas)`; criados pela caixa de nome ou pelo **gerenciador de nomes** (Ctrl+F3: lista, cria, renomeia atualizando as fórmulas, troca a referência e exclui), globais ou de uma aba, lidos e gravados no `.xlsx`, acompanham inserir/excluir e renomear aba; também lidos do `.xls` e do `.xlsb`.
 - **Duplicar aba** (menu da aba): fórmulas, gráficos e tabelas da cópia ficam independentes da original.
+- **Foco na grade** depois de escolher uma aba (Ctrl+Z e as setas funcionam logo em seguida).
 - **Mover abas** arrastando ou pelo menu da aba; desfazível.
 - **Classificação personalizada** com até 3 critérios.
 - **Fórmulas:** de ~90 para 155 funções (data, estatística, financeiras, texto, informação); constantes de matriz (`{1,2;3,4}`); referências de tabela (`Tabela1[Coluna]`, `[@Coluna]`); prefixo `_xlfn.` do Excel; fórmulas compartilhadas.

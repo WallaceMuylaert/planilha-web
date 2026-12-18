@@ -6,7 +6,7 @@ import { deTSV, paraTSV } from "./colar";
 import { pareceCabecalho, expandirMesclagens, intervaloEntre, moverSeta, regiaoAtual, semCabecalho, type Posicao, type Tecla } from "./selecao";
 import { carregarFonte, fontesDoComputador, permissaoDeFontesConcedida, pilhaDeFonte, podeLerFontesDoComputador } from "./fontes";
 import { dividirCabecalho, juntarCabecalho, type PartesDoTexto } from "./cabecalho";
-import { acharNome, comandoDefinirNome, comandoExcluirNome, destinoDoNome, erroDoNomeDefinido, refDoIntervalo } from "./nomes";
+import { acharNome, comandoDefinirNome, comandoExcluirNome, comandoRenomearNome, erroDeRenomear, destinoDoNome, erroDoNomeDefinido, refDoIntervalo } from "./nomes";
 import { abasVisiveis, comandoOcultarAba, abaVazia, comandoDuplicarAba, comandoExcluirAba, comandoMoverAba, comandoNovaAba, comandoRenomearAba, erroDoNome, nomeLivre } from "./abas";
 import { areaDaAlca, mudancasAutoPreencher, type Sentido } from "./autopreencher";
 import { aplicarFiltro, mostrarTudo, valoresDaColuna } from "./filtro";
@@ -414,7 +414,11 @@ export class VisualizadorPlanilha {
       b.textContent = a.nome;
       b.dataset.aba = String(i);
       Object.assign(b.style, { border: "none", padding: "5px 14px", cursor: "pointer", background: "transparent", color: v("abaTexto"), font: "inherit", whiteSpace: "nowrap" });
-      b.addEventListener("click", () => this.#trocarAba(i));
+      b.addEventListener("click", () => {
+        this.#trocarAba(i);
+        // como no Excel: depois de escolher a aba o foco volta para a grade (Ctrl+Z, setas…)
+        this.#rolagem.focus({ preventScroll: true });
+      });
       if (editar) {
         b.title = "Duplo clique para renomear; botão direito para mais opções";
         b.addEventListener("dblclick", () => void this.renomearAba(i));
@@ -3177,10 +3181,10 @@ export class VisualizadorPlanilha {
         for (const it of itens) {
           const linha = document.createElement("div");
           Object.assign(linha.style, { display: "grid", gridTemplateColumns: "130px 1fr 110px auto auto", gap: "6px", alignItems: "center" });
-          const nome = document.createElement("strong");
-          nome.textContent = it.nome;
-          nome.style.overflow = "hidden";
-          nome.style.textOverflow = "ellipsis";
+          const nome = document.createElement("input");
+          nome.value = it.nome;
+          nome.setAttribute("aria-label", `Nome ${it.nome}`);
+          Object.assign(nome.style, estiloCampo, { fontWeight: "600" });
           const ref = document.createElement("input");
           ref.value = formulaParaTela(it.ref, this.#regiao);
           ref.setAttribute("aria-label", `Refere-se a, nome ${it.nome}`);
@@ -3192,12 +3196,20 @@ export class VisualizadorPlanilha {
           escopo.style.textOverflow = "ellipsis";
           const salvar = botao("Salvar");
           salvar.addEventListener("click", () => {
-            if (formulaDeTela(ref.value.trim().replace(/^=/, ""), this.#regiao) === (it.ref)) return;
-            const antes = this.#aba;
+            const novoNome = nome.value.trim();
+            const mudaNome = novoNome !== it.nome;
+            const mudaRef = formulaDeTela(ref.value.trim().replace(/^=/, ""), this.#regiao) !== it.ref;
+            if (!mudaNome && !mudaRef) return;
             const alvo = it.aba;
-            const erro = alvo && alvo !== antes ? "Para trocar um nome de outra aba, vá até ela." : this.definirNomeComRef(it.nome, ref.value, !!alvo);
+            let erro: string | null = null;
+            if (mudaRef && alvo && alvo !== this.#aba) erro = "Para trocar a referência de um nome de outra aba, vá até ela.";
+            if (!erro && mudaNome && this.#planilha) {
+              erro = erroDeRenomear(this.#planilha, it.nome, novoNome, alvo);
+              if (!erro) this.#executar(comandoRenomearNome(this.#planilha, it.nome, novoNome, alvo));
+            }
+            if (!erro && mudaRef) erro = this.definirNomeComRef(novoNome, ref.value, !!alvo);
             aviso.textContent = erro ?? "";
-            if (!erro) desenhar();
+            if (!erro || mudaNome) desenhar();
           });
           const excluir = botao("Excluir");
           excluir.addEventListener("click", () => {
@@ -3582,6 +3594,28 @@ export class VisualizadorPlanilha {
       };
       const cab = grupo("Cabeçalho", atual.cabecalho);
       const rod = grupo("Rodapé", atual.rodape);
+      const caixaMarcar = (texto: string, marcada: boolean): { el: HTMLLabelElement; i: HTMLInputElement } => {
+        const l = document.createElement("label");
+        Object.assign(l.style, { display: "flex", alignItems: "center", gap: "6px" });
+        const i = document.createElement("input");
+        i.type = "checkbox";
+        i.checked = marcada;
+        l.append(i, texto);
+        return { el: l, i };
+      };
+      const umaPrimeira = caixaMarcar("Primeira página diferente", !!atual.primeiraDiferente);
+      const primC = grupo("Cabeçalho da primeira página", atual.cabecalhoPrimeira);
+      const primR = grupo("Rodapé da primeira página", atual.rodapePrimeira);
+      const paresMarcar = caixaMarcar("Páginas pares diferentes", !!atual.paresDiferentes);
+      const parC = grupo("Cabeçalho das páginas pares", atual.cabecalhoPar);
+      const parR = grupo("Rodapé das páginas pares", atual.rodapePar);
+      const mostrar = (): void => {
+        for (const g of [primC, primR]) g.el.style.display = umaPrimeira.i.checked ? "grid" : "none";
+        for (const g of [parC, parR]) g.el.style.display = paresMarcar.i.checked ? "grid" : "none";
+      };
+      umaPrimeira.i.addEventListener("change", mostrar);
+      paresMarcar.i.addEventListener("change", mostrar);
+      mostrar();
       const dica = document.createElement("div");
       dica.textContent = "Códigos: &P número da página · &N total de páginas · &D data · &T hora · &A nome da aba · &F nome do arquivo · && um & de verdade. Aparece ao imprimir ou salvar em PDF (Chrome e Edge).";
       Object.assign(dica.style, { opacity: "0.75", fontSize: "12px" });
@@ -3598,7 +3632,8 @@ export class VisualizadorPlanilha {
       botoes.append(cancelar, botao("OK", "submit"));
       const titulo = document.createElement("strong");
       titulo.textContent = "Cabeçalho e rodapé";
-      caixa.append(titulo, cab.el, rod.el, dica, botoes);
+      Object.assign(caixa.style, { maxHeight: "90%", overflow: "auto" });
+      caixa.append(titulo, cab.el, rod.el, umaPrimeira.el, primC.el, primR.el, paresMarcar.el, parC.el, parR.el, dica, botoes);
       fundo.append(caixa);
       const aoTeclar = (e: KeyboardEvent): void => {
         if (e.key === "Escape") {
@@ -3625,6 +3660,21 @@ export class VisualizadorPlanilha {
         else delete novo.cabecalho;
         if (r) novo.rodape = r;
         else delete novo.rodape;
+        const marcar = (ligado: boolean, flag: "primeiraDiferente" | "paresDiferentes", a: "cabecalhoPrimeira" | "cabecalhoPar", b: "rodapePrimeira" | "rodapePar", ca: string, rb: string): void => {
+          if (!ligado) {
+            delete novo[flag];
+            delete novo[a];
+            delete novo[b];
+            return;
+          }
+          novo[flag] = true;
+          if (ca) novo[a] = ca;
+          else delete novo[a];
+          if (rb) novo[b] = rb;
+          else delete novo[b];
+        };
+        marcar(umaPrimeira.i.checked, "primeiraDiferente", "cabecalhoPrimeira", "rodapePrimeira", primC.ler(), primR.ler());
+        marcar(paresMarcar.i.checked, "paresDiferentes", "cabecalhoPar", "rodapePar", parC.ler(), parR.ler());
         const depois = Object.keys(novo).length ? novo : undefined;
         if (JSON.stringify(depois) !== JSON.stringify(antes)) {
           this.#executar({

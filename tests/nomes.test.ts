@@ -136,3 +136,30 @@ describe("nomes definidos: acompanham a planilha", () => {
     expect(lido.abas[0]!.nomes).toEqual([{ nome: "Local", ref: "42" }]);
   });
 });
+
+describe("renomear nome", () => {
+  it("troca nas fórmulas, em outros nomes, valida e desfaz", async () => {
+    const { comandoRenomearNome, erroDeRenomear } = await import("../src/nomes");
+    const { p, aba, poe, ref, valor } = montar();
+    comandoDefinirNome(p, "Vendas", ref(0, 2)).fazer();
+    comandoDefinirNome(p, "Dobro", "SUM(Vendas)*2").fazer();
+    poe(0, 2, "=SUM(Vendas)");
+    poe(1, 2, '=IF(1,"Vendas",Dobro)');
+    recalcular(p);
+    expect(erroDeRenomear(p, "Vendas", "Dobro")).toMatch(/igual/);
+    expect(erroDeRenomear(p, "Vendas", "A1")).toBeTruthy();
+    expect(erroDeRenomear(p, "Nada", "Novo")).toBeTruthy();
+    const cmd = comandoRenomearNome(p, "Vendas", "Receita");
+    cmd.fazer();
+    recalcular(p);
+    expect(aba.celulas.get("0,2")?.formula).toMatch(/Receita/);
+    expect(aba.celulas.get("1,2")?.formula).toContain('"Vendas"'); // texto não muda
+    expect(p.nomes!.map((n) => n.nome)).toEqual(["Receita", "Dobro"]);
+    expect(p.nomes![1]!.ref).toContain("Receita");
+    expect(valor(0, 2)).toBe(60);
+    cmd.desfazer();
+    recalcular(p);
+    expect(aba.celulas.get("0,2")?.formula).toMatch(/Vendas/);
+    expect(p.nomes!.map((n) => n.nome)).toEqual(["Vendas", "Dobro"]);
+  });
+});

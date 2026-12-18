@@ -104,15 +104,38 @@ export function conteudoCss(parte: string, ctx: ContextoDoCabecalho): string | n
   return itens.length ? itens.join(" ") : null;
 }
 
-/** As regras `@top-*` ou `@bottom-*` de uma das faixas. */
-export function cssDaFaixa(cru: string | undefined, lado: "top" | "bottom", ctx: ContextoDoCabecalho): string {
-  if (!cru) return "";
+/** As regras `@top-*` ou `@bottom-*` de uma das faixas. Com `zerar`, as partes vazias apagam o que a regra geral poria. */
+export function cssDaFaixa(cru: string | undefined, lado: "top" | "bottom", ctx: ContextoDoCabecalho, zerar = false): string {
+  if (!cru) return zerar ? (["left", "center", "right"] as const).map((n) => `@${lado}-${n}{content:none}`).join("") : "";
   const p = dividirCabecalho(cru);
   const caixas: Array<[string, string, string]> = [["left", p.esq, "left"], ["center", p.cen, "center"], ["right", p.dir, "right"]];
   return caixas
     .map(([nome, parte, alinha]) => {
       const c = conteudoCss(parte, ctx);
-      return c ? `@${lado}-${nome}{content:${c};font:9pt sans-serif;color:#444;text-align:${alinha};white-space:pre}` : "";
+      return c ? `@${lado}-${nome}{content:${c};font:9pt sans-serif;color:#444;text-align:${alinha};white-space:pre}` : zerar ? `@${lado}-${nome}{content:none}` : "";
     })
     .join("");
+}
+
+export interface TextosDePagina {
+  cabecalho?: string | undefined;
+  rodape?: string | undefined;
+  primeiraDiferente?: boolean | undefined;
+  cabecalhoPrimeira?: string | undefined;
+  rodapePrimeira?: string | undefined;
+  paresDiferentes?: boolean | undefined;
+  cabecalhoPar?: string | undefined;
+  rodapePar?: string | undefined;
+}
+
+/**
+ * CSS de cabeçalho e rodapé: `dentro` vai dentro do `@page` (páginas ímpares, que valem para todas), `fora` são as
+ * regras `@page :left` (páginas pares) e `@page :first` (primeira), que vêm depois e vencem.
+ */
+export function cssDeCabecalhoRodape(cfg: TextosDePagina, ctx: ContextoDoCabecalho): { dentro: string; fora: string } {
+  const dentro = cssDaFaixa(cfg.cabecalho, "top", ctx) + cssDaFaixa(cfg.rodape, "bottom", ctx);
+  let fora = "";
+  if (cfg.paresDiferentes) fora += `@page :left{${cssDaFaixa(cfg.cabecalhoPar, "top", ctx, true)}${cssDaFaixa(cfg.rodapePar, "bottom", ctx, true)}}`;
+  if (cfg.primeiraDiferente) fora += `@page :first{${cssDaFaixa(cfg.cabecalhoPrimeira, "top", ctx, true)}${cssDaFaixa(cfg.rodapePrimeira, "bottom", ctx, true)}}`;
+  return { dentro, fora };
 }

@@ -1,5 +1,5 @@
 import type { Comando } from "./edicao";
-import { analisar } from "./formulas";
+import { analisar, renomearNomeNaFormula } from "./formulas";
 import type { Aba, Intervalo, NomeDefinido, Planilha } from "./model";
 import { indiceParaColuna } from "./xlsx";
 
@@ -63,6 +63,53 @@ export function comandoExcluirNome(p: Planilha, nome: string, aba: Aba | null = 
     },
     desfazer() {
       dono.nomes = antes;
+    },
+  };
+}
+
+/** Motivo de não dar para renomear `de` para `para` (nome inválido, igual a outro do mesmo escopo, ou `de` inexistente). */
+export function erroDeRenomear(p: Planilha, de: string, para: string, aba: Aba | null = null): string | null {
+  const erro = erroDoNomeDefinido(para);
+  if (erro) return erro;
+  const dono: Planilha | Aba = aba ?? p;
+  if (!(dono.nomes ?? []).some((x) => mesmo(x.nome, de))) return "O nome não existe.";
+  if (!mesmo(de, para) && (dono.nomes ?? []).some((x) => mesmo(x.nome, para))) return "Já existe um nome igual.";
+  return null;
+}
+
+/** Renomeia um nome e as fórmulas que o usam (as de todas as abas, ou só as da aba se o nome é dela). Desfazível. */
+export function comandoRenomearNome(p: Planilha, de: string, para: string, aba: Aba | null = null): Comando {
+  const dono: Planilha | Aba = aba ?? p;
+  let nomesAntes: Array<[Planilha | Aba, NomeDefinido[] | undefined]> = [];
+  let celulasAntes: Array<[Aba, Map<string, import("./model").Celula>]> = [];
+  return {
+    rotulo: "Renomear nome",
+    fazer() {
+      nomesAntes = [p, ...p.abas].map((d) => [d, d.nomes]);
+      celulasAntes = [];
+      // as abas que têm um nome local igual enxergam o delas, então um nome global não as alcança
+      const alcanca = (a: Aba): boolean => (aba ? a === aba : !(a.nomes ?? []).some((x) => mesmo(x.nome, de)));
+      for (const a of p.abas) {
+        if (!alcanca(a)) continue;
+        let copia: Map<string, import("./model").Celula> | null = null;
+        for (const [k, cel] of a.celulas) {
+          if (cel.formula === undefined) continue;
+          const nova = renomearNomeNaFormula(cel.formula, de, para);
+          if (nova === cel.formula) continue;
+          copia ??= new Map(a.celulas);
+          copia.set(k, { ...cel, formula: nova });
+        }
+        if (copia) {
+          celulasAntes.push([a, a.celulas]);
+          a.celulas = copia;
+        }
+      }
+      for (const d of [p, ...p.abas]) if (d.nomes) d.nomes = d.nomes.map((x) => ({ ...x, ref: renomearNomeNaFormula(x.ref, de, para) }));
+      dono.nomes = (dono.nomes ?? []).map((x) => (mesmo(x.nome, de) ? { ...x, nome: para } : x));
+    },
+    desfazer() {
+      for (const [d, n] of nomesAntes) d.nomes = n;
+      for (const [a, m] of celulasAntes) a.celulas = m;
     },
   };
 }

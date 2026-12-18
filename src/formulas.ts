@@ -652,6 +652,31 @@ export function renomearAbaNaFormula(formula: string, de: string, para: string |
   return mudou ? paraTexto(novo) : formula;
 }
 
+/** Troca o nome definido `de` por `para` dentro de uma fórmula (só o uso do nome, nunca texto ou funções). */
+export function renomearNomeNaFormula(formula: string, de: string, para: string): string {
+  let n: Nodo;
+  try {
+    n = analisar(formula);
+  } catch {
+    return formula;
+  }
+  let mudou = false;
+  const v = (x: Nodo): Nodo => {
+    switch (x.t) {
+      case "nome":
+        if (x.nome.toLowerCase() !== de.toLowerCase()) return x;
+        mudou = true;
+        return { ...x, nome: para };
+      case "un": case "pct": return { ...x, x: v(x.x) };
+      case "bin": return { ...x, a: v(x.a), b: v(x.b) };
+      case "fn": return { ...x, args: x.args.map(v) };
+      default: return x;
+    }
+  };
+  const novo = v(n);
+  return mudou ? paraTexto(novo) : formula;
+}
+
 // ------------------------------------------------------------------ cálculo
 
 class NaoSuportada extends Error {}

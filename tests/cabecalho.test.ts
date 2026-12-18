@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { conteudoCss, cssDaFaixa, dividirCabecalho, juntarCabecalho, pedacosDoCabecalho } from "../src/cabecalho";
+import { conteudoCss, cssDaFaixa, cssDeCabecalhoRodape, dividirCabecalho, juntarCabecalho, pedacosDoCabecalho } from "../src/cabecalho";
 import { escreverXlsx } from "../src/escrever";
 import { htmlDeImpressao } from "../src/impressao";
 import { lerXlsx } from "../src/xlsx";
@@ -64,5 +64,32 @@ describe("cabeçalho e rodapé: arquivo e impressão", () => {
     const p = lerXlsx(xlsxDeTeste());
     p.abas[0]!.impressao = { cabecalho: "&CTítulo" };
     expect(lerXlsx(escreverXlsx(p)).abas[0]!.impressao?.cabecalho).toBe("&CTítulo");
+  });
+});
+
+describe("cabeçalho e rodapé: primeira página e páginas pares", () => {
+  const ctx2 = { arquivo: "a.xlsx", aba: "Dados", agora: new Date(2026, 0, 2) };
+  it("CSS: regras da primeira e das pares vêm depois do @page; parte vazia apaga a regra geral", () => {
+    const { dentro, fora } = cssDeCabecalhoRodape({ cabecalho: "&CGeral", rodape: "&P", primeiraDiferente: true, cabecalhoPrimeira: "", rodapePrimeira: "&CCapa", paresDiferentes: true, cabecalhoPar: "&CPar" }, ctx2);
+    expect(dentro).toContain('@top-center{content:"Geral"');
+    expect(fora).toContain('@top-center{content:"Par"');
+    expect(fora).toMatch(/@page :left\{@top-left\{content:none\}/);
+    expect(fora).toContain("@page :first{@top-left{content:none}@top-center{content:none}@top-right{content:none}@bottom-left{content:none}@bottom-center{content:\"Capa\"");
+    expect(fora.indexOf(":left")).toBeLessThan(fora.indexOf(":first")); // a primeira vence a par
+  });
+  it("sem as opções ligadas não gera nada além do geral", () => {
+    expect(cssDeCabecalhoRodape({ cabecalho: "&CX", cabecalhoPrimeira: "&CY" }, ctx2).fora).toBe("");
+  });
+  it("vai e volta no .xlsx (differentFirst, differentOddEven, first/even), mesmo com a primeira vazia", () => {
+    const p = lerXlsx(xlsxDeTeste());
+    p.abas[0]!.impressao = { cabecalho: "&CGeral", primeiraDiferente: true, rodapePrimeira: "&CCapa", paresDiferentes: true, cabecalhoPar: "&CPar", rodapePar: "&RPar" };
+    const lido = lerXlsx(escreverXlsx(p)).abas[0]!.impressao!;
+    expect(lido).toMatchObject({ cabecalho: "&CGeral", primeiraDiferente: true, rodapePrimeira: "&CCapa", paresDiferentes: true, cabecalhoPar: "&CPar", rodapePar: "&RPar" });
+    expect(lido.cabecalhoPrimeira).toBeUndefined();
+  });
+  it("só a opção ligada, sem textos, também é gravada", () => {
+    const p = lerXlsx(xlsxDeTeste());
+    p.abas[0]!.impressao = { primeiraDiferente: true };
+    expect(lerXlsx(escreverXlsx(p)).abas[0]!.impressao?.primeiraDiferente).toBe(true);
   });
 });

@@ -311,10 +311,24 @@ function lerPagina(xml: string): ConfigImpressao | null {
   if ((ajuste === "1" || ajuste === "true") && (attr(ps, "fitToWidth") ?? "1") === "1") cfg.ajustarLargura = true;
   const hf = primeiro(xml, "headerFooter");
   if (hf) {
-    const cab = primeiro(hf.miolo, "oddHeader")?.miolo;
-    const rod = primeiro(hf.miolo, "oddFooter")?.miolo;
-    if (cab) cfg.cabecalho = decodificar(cab);
-    if (rod) cfg.rodape = decodificar(rod);
+    const texto = (nome: string): string | undefined => {
+      const x = primeiro(hf.miolo, nome)?.miolo;
+      return x ? decodificar(x) : undefined;
+    };
+    const ligado = (a: string): boolean => ["1", "true"].includes(attr(hf, a) ?? "");
+    const poe = <K extends keyof ConfigImpressao>(k: K, v: ConfigImpressao[K]): void => void (v !== undefined && (cfg[k] = v));
+    poe("cabecalho", texto("oddHeader"));
+    poe("rodape", texto("oddFooter"));
+    if (ligado("differentFirst")) {
+      cfg.primeiraDiferente = true;
+      poe("cabecalhoPrimeira", texto("firstHeader"));
+      poe("rodapePrimeira", texto("firstFooter"));
+    }
+    if (ligado("differentOddEven")) {
+      cfg.paresDiferentes = true;
+      poe("cabecalhoPar", texto("evenHeader"));
+      poe("rodapePar", texto("evenFooter"));
+    }
   }
   const pm = primeiro(xml, "pageMargins");
   if (pm) {

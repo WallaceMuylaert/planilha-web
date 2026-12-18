@@ -76,7 +76,7 @@ Legenda do U2: ✅ feito · 🟡 parcial · ❌ falta. Caixinha: `[x]` quando o 
 | Referências entre abas | ? | ✅ | | [x] |
 | Referências de tabela (`Tabela1[Col]`, `[@Col]`) | ? | ✅ | | [x] |
 | Constantes de matriz `{1,2;3,4}` | ? | ✅ | só números, textos, lógicos e erros | [x] |
-| Nomes definidos | ? | 🟡 | caixa de nome, gerenciador (Ctrl+F3), escopo de aba, gravar no `.xlsx`; lê também nos `.xls`/`.xlsb` (só com arquivos montados por nós); falta renomear pelo gerenciador | [ ] |
+| Nomes definidos | ? | ✅ | caixa de nome, gerenciador (Ctrl+F3), escopo de aba, gravar no `.xlsx`; lê também nos `.xls`/`.xlsb` (só com arquivos montados por nós); renomear pelo gerenciador (atualiza as fórmulas) | [ ] |
 | Matriz dinâmica (`FILTRAR`, `CLASSIFICAR`, `ÚNICO`) | ? | ❌ | | [ ] |
 | Fórmulas matriciais (Ctrl+Shift+Enter) | ? | ❌ | | [ ] |
 | Referência circular sem travar | ? | ✅ | vira erro | [x] |
@@ -118,7 +118,7 @@ Legenda do U2: ✅ feito · 🟡 parcial · ❌ falta. Caixinha: `[x]` quando o 
 | Imprimir e salvar em PDF | ? | ✅ | diálogo do navegador | [x] |
 | Orientação, ajustar à largura, área, linhas repetidas | ? | ✅ | lido e gravado no `.xlsx` | [x] |
 | Margens e tamanho do papel pela tela | ? | 🟡 | lê e grava as margens; sem tela para mudar | [ ] |
-| Cabeçalho e rodapé, numeração de páginas | ? | 🟡 | esquerda/centro/direita, &P &N &D &A &F, no `.xlsx`; sai no Chrome/Edge (Firefox ignora); falta primeira página diferente e pares/ímpares | [ ] |
+| Cabeçalho e rodapé, numeração de páginas | ? | ✅ | esquerda/centro/direita, &P &N &D &A &F, no `.xlsx`; sai no Chrome/Edge (Firefox ignora); primeira página e páginas pares diferentes também | [x] |
 | Quebras de página manuais e visualização | ? | ❌ | | [ ] |
 
 ## Tela, celular e acessibilidade

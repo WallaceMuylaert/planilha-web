@@ -223,10 +223,18 @@ export function escreverXlsx(p: Planilha): Uint8Array {
 /** `pageMargins` e `pageSetup` (só se a aba tiver configuração de página). */
 function xmlPagina(aba: Aba): string {
   const cfg = aba.impressao;
-  if (!cfg || (!cfg.paisagem && !cfg.ajustarLargura && !cfg.margens && !cfg.cabecalho && !cfg.rodape)) return "";
+  if (!cfg || (!cfg.paisagem && !cfg.ajustarLargura && !cfg.margens && !cfg.cabecalho && !cfg.rodape && !cfg.primeiraDiferente && !cfg.paresDiferentes)) return "";
   const m = cfg.margens ?? { esq: 0.7, dir: 0.7, cima: 0.75, baixo: 0.75 };
   const ps = [cfg.paisagem ? ' orientation="landscape"' : "", cfg.ajustarLargura ? ' fitToWidth="1" fitToHeight="0"' : ""].join("");
-  return `<pageMargins left="${m.esq}" right="${m.dir}" top="${m.cima}" bottom="${m.baixo}" header="0.3" footer="0.3"/>${ps ? `<pageSetup paperSize="9"${ps}/>` : ""}${cfg.cabecalho || cfg.rodape ? `<headerFooter>${cfg.cabecalho ? `<oddHeader>${escaparXml(cfg.cabecalho)}</oddHeader>` : ""}${cfg.rodape ? `<oddFooter>${escaparXml(cfg.rodape)}</oddFooter>` : ""}</headerFooter>` : ""}`;
+  return `<pageMargins left="${m.esq}" right="${m.dir}" top="${m.cima}" bottom="${m.baixo}" header="0.3" footer="0.3"/>${ps ? `<pageSetup paperSize="9"${ps}/>` : ""}${xmlCabecalhoRodape(cfg)}`;
+}
+
+/** `headerFooter`: ímpares (odd), pares (even) e primeira página (first), na ordem que o Excel exige. */
+function xmlCabecalhoRodape(cfg: NonNullable<Aba["impressao"]>): string {
+  const t = (tag: string, v: string | undefined): string => (v ? `<${tag}>${escaparXml(v)}</${tag}>` : "");
+  const corpo = t("oddHeader", cfg.cabecalho) + t("oddFooter", cfg.rodape) + (cfg.paresDiferentes ? t("evenHeader", cfg.cabecalhoPar) + t("evenFooter", cfg.rodapePar) : "") + (cfg.primeiraDiferente ? t("firstHeader", cfg.cabecalhoPrimeira) + t("firstFooter", cfg.rodapePrimeira) : "");
+  if (!corpo && !cfg.primeiraDiferente && !cfg.paresDiferentes) return "";
+  return `<headerFooter${cfg.paresDiferentes ? ' differentOddEven="1"' : ""}${cfg.primeiraDiferente ? ' differentFirst="1"' : ""}>${corpo}</headerFooter>`;
 }
 
 /** Nomes definidos; a área de impressão e as linhas repetidas também viram nomes do workbook. */
