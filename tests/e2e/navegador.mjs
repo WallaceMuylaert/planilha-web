@@ -1071,6 +1071,36 @@ console.log("Duplicar aba");
   await p.close();
 }
 
+console.log("Nomes definidos (caixa de nome)");
+{
+  const p = await abrir();
+  await p.evaluate(() => { for (let i = 0; i < 3; i++) window.__v.definirCelula(20 + i, 0, String(10 * (i + 1))); });
+  await p.evaluate(() => window.__v.definirCelula(20, 1, "=SOMA(Vendas)"));
+  ok((await celula(p, 20, 1))?.texto === "#NAME?", "nome que não existe dá #NAME?");
+  await clicar(p, 20, 0);
+  await p.keyboard.down("Shift");
+  await clicar(p, 22, 0);
+  await p.keyboard.up("Shift");
+  const caixa = p.locator('input[title^="Caixa de nome"]');
+  await caixa.fill("Vendas");
+  await caixa.press("Enter");
+  ok((await celula(p, 20, 1))?.valor === 60, `um nome novo na caixa de nome dá nome à seleção e a fórmula passa a valer (${(await celula(p, 20, 1))?.texto})`);
+  ok((await celula(p, 20, 1))?.formula === "SUM(Vendas)", "a fórmula guarda o nome");
+  await clicar(p, 25, 4);
+  await caixa.fill("vendas");
+  await caixa.press("Enter");
+  const sel = await p.evaluate(() => window.__v.selecao.intervalo);
+  ok(sel.l1 === 20 && sel.l2 === 22 && sel.c1 === 0, `digitar o nome leva até ele (${JSON.stringify(sel)})`);
+  await p.evaluate(() => window.__v.definirCelula(21, 0, "1000"));
+  ok((await celula(p, 20, 1))?.valor === 1040, "editar uma célula do nome recalcula");
+  ok(await p.evaluate(() => window.__v.nomes.some((n) => n.nome === "Vendas")), "API: nomes lista o nome");
+  await p.evaluate(() => window.__v.desfazer());
+  await p.evaluate(() => window.__v.desfazer());
+  await p.evaluate(() => window.__v.desfazer());
+  ok(p.erros.length === 0, `sem erros no console ${p.erros.join(" | ")}`);
+  await p.close();
+}
+
 console.log("Abrir arquivo grande (em segundo plano)");
 {
   const p = await abrir();

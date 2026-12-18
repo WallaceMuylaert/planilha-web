@@ -5,6 +5,7 @@ import { formulaDeTela, formulaParaTela, recalcular } from "./formulas";
 import { deTSV, paraTSV } from "./colar";
 import { pareceCabecalho, expandirMesclagens, intervaloEntre, moverSeta, regiaoAtual, semCabecalho, type Posicao, type Tecla } from "./selecao";
 import { carregarFonte, fontesDoComputador, permissaoDeFontesConcedida, pilhaDeFonte, podeLerFontesDoComputador } from "./fontes";
+import { acharNome, comandoDefinirNome, comandoExcluirNome, destinoDoNome, erroDoNomeDefinido, refDoIntervalo } from "./nomes";
 import { abasVisiveis, comandoOcultarAba, abaVazia, comandoDuplicarAba, comandoExcluirAba, comandoMoverAba, comandoNovaAba, comandoRenomearAba, erroDoNome, nomeLivre } from "./abas";
 import { areaDaAlca, mudancasAutoPreencher, type Sentido } from "./autopreencher";
 import { aplicarFiltro, mostrarTudo, valoresDaColuna } from "./filtro";
@@ -202,7 +203,7 @@ export class VisualizadorPlanilha {
       return s;
     };
     this.#endereco = campo();
-    this.#endereco.title = "Caixa de nome: digite uma célula (ex.: B7) ou intervalo (A1:C5) e tecle Enter";
+    this.#endereco.title = "Caixa de nome: digite uma célula (ex.: B7), um intervalo (A1:C5) ou um nome definido e tecle Enter; um nome novo dá nome à seleção";
     this.#endereco.style.width = "84px";
     this.#endereco.style.fontWeight = "600";
     this.#conteudo = campo();
@@ -3093,9 +3094,55 @@ export class VisualizadorPlanilha {
     this.#rolagem.focus({ preventScroll: true });
   }
 
-  /** Caixa de nome: "B7" ou "A1:C5". */
+  /** Define (ou troca) um nome para um intervalo da aba atual; sem `intervalo`, usa a seleção. Devolve o motivo da recusa ou null. */
+  definirNome(nome: string, intervalo?: Intervalo, soNestaAba = false): string | null {
+    const p = this.#planilha;
+    const aba = this.#aba;
+    const r = intervalo ?? this.#intervaloUtil();
+    if (!p || !aba || !r || !this.#opcoes.editavel) return "Não dá para definir nomes agora.";
+    const erro = erroDoNomeDefinido(nome);
+    if (erro) return erro;
+    this.#executar(comandoDefinirNome(p, nome, refDoIntervalo(aba, r), soNestaAba ? aba : null));
+    return null;
+  }
+
+  excluirNome(nome: string): boolean {
+    const p = this.#planilha;
+    const c = p && this.#opcoes.editavel ? comandoExcluirNome(p, nome, this.#aba) : null;
+    if (!c) return false;
+    this.#executar(c);
+    return true;
+  }
+
+  /** Os nomes que valem na aba atual (os da aba primeiro). */
+  get nomes(): Array<{ nome: string; ref: string; escopo: "aba" | "pasta" }> {
+    return [
+      ...(this.#aba?.nomes ?? []).map((x) => ({ ...x, escopo: "aba" as const })),
+      ...(this.#planilha?.nomes ?? []).map((x) => ({ ...x, escopo: "pasta" as const })),
+    ];
+  }
+
+  /** Caixa de nome: "B7", "A1:C5", um nome definido (vai até ele) ou um nome novo (define para a seleção). */
   #irParaEndereco(texto: string): void {
     const t = texto.trim().replace(/\$/g, "");
+    const p = this.#planilha;
+    if (p && /^[A-Za-zÀ-ÿ_\\][\wÀ-ÿ.\\]*$/.test(t) && !/^[A-Za-z]{1,3}\d{1,7}$/.test(t)) {
+      const d = acharNome(p, t, this.#aba) ? destinoDoNome(p, t, this.#aba) : null;
+      if (d) {
+        if (p.abas[d.aba] !== this.#aba && !p.abas[d.aba]!.oculta) this.#trocarAba(d.aba);
+        this.#sel = { l: d.intervalo.l1, c: d.intervalo.c1 };
+        this.#foco = { l: d.intervalo.l2, c: d.intervalo.c2 };
+        this.#rolagem.focus({ preventScroll: true });
+        this.#aoMudarSelecao();
+        return;
+      }
+      if (this.#opcoes.editavel && !acharNome(p, t, this.#aba) && !erroDoNomeDefinido(t)) {
+        this.definirNome(t);
+        this.#atualizarBarra();
+        this.#rolagem.focus({ preventScroll: true });
+        return;
+      }
+    }
     if (!/^[A-Za-z]{1,3}\d{1,7}(:[A-Za-z]{1,3}\d{1,7})?$/.test(t)) {
       this.#atualizarBarra();
       return;

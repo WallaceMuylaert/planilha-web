@@ -1,5 +1,5 @@
 import { deslocarFiltro } from "./filtro";
-import { chave, type Aba, type Borda, type Celula, type Estilo, type Intervalo, type Flutuante, type RegraCondicional, type Validacao, type Tabela, type Comentario, type Link, type Filtro, type Planilha, type Valor } from "./model";
+import { chave, type NomeDefinido, type Aba, type Borda, type Celula, type Estilo, type Intervalo, type Flutuante, type RegraCondicional, type Validacao, type Tabela, type Comentario, type Link, type Filtro, type Planilha, type Valor } from "./model";
 import { formatarValor, PT_BR, type Regiao } from "./numfmt";
 import { serialDeData } from "./datas";
 import { indiceParaColuna } from "./xlsx";
@@ -470,6 +470,13 @@ function comandoEstrutura(aba: Aba, rotulo: string, operar: () => void, planilha
   let depois: FotoAba | null = null;
   // Fórmulas de outras abas também são reescritas, então elas entram na foto.
   const outras = (): Array<[Aba, Map<string, Celula>]> => (planilha ? planilha.abas.filter((a) => a !== aba).map((a) => [a, new Map(a.celulas)] as [Aba, Map<string, Celula>]) : []);
+  // listas de nomes são trocadas por inteiro (nunca mexidas no lugar), então guardar a referência basta
+  const nomesAgora = (): Array<[{ nomes?: NomeDefinido[] | undefined }, NomeDefinido[] | undefined]> => (planilha ? [planilha, ...planilha.abas].map((d) => [d, d.nomes] as [{ nomes?: NomeDefinido[] | undefined }, NomeDefinido[] | undefined]) : []);
+  let nomesAntes: ReturnType<typeof nomesAgora> = [];
+  let nomesDepois: ReturnType<typeof nomesAgora> = [];
+  const voltaNomes = (l: ReturnType<typeof nomesAgora>): void => {
+    for (const [d, n] of l) d.nomes = n;
+  };
   let outrasAntes: Array<[Aba, Map<string, Celula>]> = [];
   let outrasDepois: Array<[Aba, Map<string, Celula>]> = [];
   const volta = (l: Array<[Aba, Map<string, Celula>]>): void => {
@@ -481,17 +488,21 @@ function comandoEstrutura(aba: Aba, rotulo: string, operar: () => void, planilha
       if (!depois) {
         antes = foto(aba);
         outrasAntes = outras();
+        nomesAntes = nomesAgora();
         operar();
         depois = foto(aba);
         outrasDepois = outras();
+        nomesDepois = nomesAgora();
       } else {
         restaurar(aba, depois);
         volta(outrasDepois);
+        voltaNomes(nomesDepois);
       }
     },
     desfazer() {
       if (antes) restaurar(aba, antes);
       volta(outrasAntes);
+      voltaNomes(nomesAntes);
     },
   };
 }
@@ -506,6 +517,12 @@ function ajustarFormulas(planilha: Planilha | undefined, aba: Aba, eixo: "l" | "
       if (nova !== cel.formula) a.celulas.set(k, { ...cel, formula: nova });
     }
   }
+  // nomes definidos também apontam para células
+  const ajustar = (dono: { nomes?: NomeDefinido[] | undefined }, abaDoNome: string): void => {
+    if (dono.nomes) dono.nomes = dono.nomes.map((x) => ({ ...x, ref: deslocarReferencias(x.ref, abaDoNome, aba.nome, eixo, em, n, modo) }));
+  };
+  ajustar(planilha, "\u0000");
+  for (const a of planilha.abas) ajustar(a, a.nome);
 }
 
 function deslocar(aba: Aba, eixo: "l" | "c", em: number, n: number, modo: "inserir" | "excluir"): void {

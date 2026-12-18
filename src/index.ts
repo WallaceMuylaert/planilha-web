@@ -9,6 +9,7 @@ export type { OpcoesCarregando } from "./carregando";
 export { escreverXlsx } from "./escrever";
 export { interpretar, Historico, serialDeData } from "./edicao";
 export type { ModoDeColar } from "./edicao";
+export { erroDoNomeDefinido } from "./nomes";
 export { paraTSV, deTSV } from "./colar";
 export type { Intervalo } from "./model";
 export { recalcular, analisar, avaliar, formulaParaTela, formulaDeTela, deslocarReferencias } from "./formulas";

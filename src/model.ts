@@ -122,6 +122,14 @@ export interface Aba {
   links?: Map<string, Link> | undefined;
   /** Configuração de página (orientação, ajuste, área de impressão, linhas repetidas). */
   impressao?: ConfigImpressao | undefined;
+  /** Nomes definidos só desta aba (escopo local). */
+  nomes?: NomeDefinido[] | undefined;
+}
+
+/** Nome definido: `ref` é a fórmula do Excel que ele representa (ex.: Dados!$A$1:$B$5, ou 1.21), sem o "=". */
+export interface NomeDefinido {
+  nome: string;
+  ref: string;
 }
 
 export interface ConfigImpressao {
@@ -138,6 +146,8 @@ export interface ConfigImpressao {
 
 export interface Planilha {
   abas: Aba[];
+  /** Nomes definidos da pasta de trabalho (escopo global). */
+  nomes?: NomeDefinido[] | undefined;
   estilos: Estilo[];
   /** Cores do tema do arquivo (12, na ordem do .xlsx: escuro 1, claro 1, escuro 2, claro 2, destaque 1 a 6...). */
   tema?: string[] | undefined;

@@ -73,6 +73,7 @@ function coletar(n: Nodo, d: DepsBrutas): void {
       if (VOLATEIS.has(n.nome)) d.sempre = true;
       for (const a of n.args) coletar(a, d);
       break;
+    case "nome":
     case "tabelaRef":
       d.sempre = true; // o intervalo depende do tamanho da tabela
       break;

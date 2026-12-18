@@ -50,6 +50,18 @@ function trocarReferencias(p: Planilha, de: string, para: string | null): () => 
     desfazer.push(() => void (o[k] = antes));
     return true;
   };
+  for (const dono of [p, ...p.abas]) {
+    if (!dono.nomes) continue;
+    // listas de nomes são trocadas por inteiro, para o desfazer poder devolver a original
+    const antes = dono.nomes;
+    const novos = antes.map((x) => ({ ...x }));
+    let mudou = false;
+    for (const x of novos) mudou = trocar(x, "ref") || mudou;
+    if (mudou) {
+      dono.nomes = novos;
+      desfazer.push(() => void (dono.nomes = antes));
+    }
+  }
   for (const aba of p.abas) {
     for (const [k, cel] of aba.celulas) {
       if (cel.formula === undefined) continue;

@@ -84,6 +84,7 @@ Digite `=` numa célula. Funciona com **nomes em português ou inglês** (`=SOMA
 
 - **Operadores:** `+ - * / ^ & = <> < > <= >=`, `%`, parênteses; intervalos (`A1:B5`, `A:A`, `1:3`), outras abas (`Aba2!A1`, `'Minha aba'!A1`), `$` absoluto.
 - **Constantes de matriz:** `{1,2;3,4}` (na tela em português: `{1\2;3\4}`), por exemplo `=SOMA({1,2,3}*{10,20,30})`.
+- **Nomes definidos:** `=SOMA(Vendas)`, `=Total*Taxa`. Digite um nome novo na **caixa de nome** (ao lado da barra de fórmula) com um intervalo selecionado para dar nome a ele; digitar um nome existente leva até ele. Valem para a pasta toda ou só para uma aba, acompanham inserir/excluir linhas e colunas e renomear abas, e são lidos e gravados no `.xlsx` (`definirNome`, `excluirNome` e `nomes` na API).
 - **Tabelas:** `Tabela1[Coluna]`, `Tabela1[[#This Row],[Coluna]]`, `[@Coluna]`, `[#All]`, `[#Headers]`, `[#Totals]`, `[[Col1]:[Col2]]`.
 - **155 funções:** matemática, texto, lógica, procura (`PROCV`, `PROCX`, `ÍNDICE`, `CORRESP`, `LOOKUP`…), data e hora (`DATADIF`, `DIATRABALHO`, `FIMMÊS`, `NÚMSEMANA`…), estatística (`MÉDIASES`, `MÁXIMOSES`, `DESVPAD`, `VAR`…), financeiras (`PGTO`, `VF`, `VP`, `NPER`, `VPL`, `TIR`, `TAXA`) e informação (`É.NÚM`, `ÉERRO`…).
 - **Erros** como no Excel (`#DIV/0!`, `#VALUE!`, `#REF!`, `#NAME?`, `#N/A`, `#NUM!`); referência circular vira erro em vez de travar.
@@ -184,18 +185,18 @@ Funções soltas (rodam sem tela): `lerArquivo`, `lerXlsx`, `escreverXlsx`, `ler
 ```bash
 npm install
 npm run dev        # playground local
-npm test           # 261 testes de lógica
+npm test           # 272 testes de lógica
 npm run typecheck
 npm run build      # gera ./dist (o que vai para o npm)
 npm run build:demo # gera ./site (o que vai para o GitHub Pages)
-npm run e2e        # 229 verificações no navegador de verdade
+npm run e2e        # 236 verificações no navegador de verdade
 ```
 
 O `e2e` precisa do `npm run dev` ligado e de `PLAYWRIGHT_CHROMIUM=/caminho/do/chrome`. O playground é publicado pelo GitHub Actions a cada push na `main` (`.github/workflows/pages.yml`; em **Settings → Pages → Source: GitHub Actions**).
 
 ## O que ainda não tem
 
-- `.xls` do Excel 95 e arquivos com senha; nos `.xls` e `.xlsb`, as fórmulas com nomes definidos ou matrizes literais; no `.xls`, os gráficos, as imagens e os links; no `.xlsb`, a formatação condicional, a validação e as tabelas (o `.xlsx` lê tudo isso).
+- `.xls` do Excel 95 e arquivos com senha; nos `.xls` e `.xlsb`, os nomes definidos (as fórmulas que os usam ficam só com o valor salvo) e as matrizes literais; no `.xls`, os gráficos, as imagens e os links; no `.xlsb`, a formatação condicional, a validação e as tabelas (o `.xlsx` lê tudo isso).
 - Fórmulas de matriz dinâmica (`FILTRAR`, `CLASSIFICAR`…); constantes de matriz só com números, textos, lógicos e erros.
 - Formas e caixas de texto, sparklines, tabelas dinâmicas, filtros por condição ("maior que…") de outros programas.
 - Editar séries, eixos e cores de um gráfico pela tela.

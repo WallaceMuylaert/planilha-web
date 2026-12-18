@@ -80,6 +80,8 @@ export type Nodo =
   | { t: "matriz"; v: Array<Array<number | string | boolean | { erro: string }>> }
   /** Referência estruturada: Tabela1[Coluna], Tabela1[[#This Row],[Coluna]], [@Coluna]... `nome` null = a tabela onde a fórmula está. */
   | { t: "tabelaRef"; nome: string | null; esp: string[]; cols: [string, string] | null }
+  /** Nome definido (Planilha.nomes / Aba.nomes); resolvido ao avaliar. */
+  | { t: "nome"; nome: string }
   | { t: "vazio" };
 
 export class ErroDeSintaxe extends Error {}
@@ -296,6 +298,36 @@ function textoTabelaRef(n: Extract<Nodo, { t: "tabelaRef" }>, sep: string): stri
   return `${nome}[${partes.join(sep)}]`;
 }
 
+const ARVORES_DE_NOMES = new Map<string, Nodo | null>();
+let profundidadeDeNomes = 0;
+
+/** Acha o nome (primeiro o da aba, depois o global) e devolve a árvore do que ele representa. */
+export function resolverNome(n: Extract<Nodo, { t: "nome" }>, c: Contexto): Nodo {
+  const alvo = n.nome.toLowerCase();
+  const def = c.p.abas[c.aba]?.nomes?.find((x) => x.nome.toLowerCase() === alvo) ?? c.p.nomes?.find((x) => x.nome.toLowerCase() === alvo);
+  if (!def) return { t: "err", v: "#NAME?" };
+  if (profundidadeDeNomes > 16) return { t: "err", v: "#REF!" }; // nome que cita a si mesmo
+  let arvore = ARVORES_DE_NOMES.get(def.ref);
+  if (arvore === undefined) {
+    try {
+      arvore = analisar(def.ref);
+    } catch {
+      arvore = null;
+    }
+    ARVORES_DE_NOMES.set(def.ref, arvore);
+  }
+  if (!arvore) return { t: "err", v: "#NAME?" };
+  // quem usa o nome dentro do próprio nome também é resolvido (com limite de profundidade)
+  return arvore;
+}
+
+/** Para as funções que olham a referência (LIN, COL, LINS, COLS): troca o nome pelo que ele aponta. */
+function semNome(n: Nodo | undefined, c: Contexto): Nodo | undefined {
+  let x = n;
+  for (let i = 0; i < 16 && x?.t === "nome"; i++) x = resolverNome(x, c);
+  return x;
+}
+
 /** Troca a referência estruturada pelo intervalo real. `ctx.l`/`ctx.c` dizem onde a fórmula está. */
 function resolverTabelaRef(n: Extract<Nodo, { t: "tabelaRef" }>, c: Contexto): Nodo {
   let achada: { t: Tabela; ai: number } | null = null;
@@ -446,7 +478,7 @@ function parsePrimario(l: Leitor): Nodo {
     const n = nomeEmIngles(id[0]);
     if (n === "TRUE") return { t: "bool", v: true };
     if (n === "FALSE") return { t: "bool", v: false };
-    return { t: "err", v: "#NAME?" };
+    return { t: "nome", nome: id[0] };
   }
   throw new ErroDeSintaxe(`Caractere inesperado "${c}" na posição ${l.i}`);
 }
@@ -478,6 +510,7 @@ export function paraTexto(n: Nodo, modo: Modo = MODO_ARQUIVO, nomes: "en" | "pt"
     case "err": return n.v;
     case "vazio": return "";
     case "tabelaRef": return textoTabelaRef(n, modo.sep);
+    case "nome": return n.nome;
     case "matriz": {
       const sepCol = modo.decimal === "," ? "\\" : ",";
       const el = (x: number | string | boolean | { erro: string }): string =>
@@ -777,6 +810,14 @@ export function avaliar(n: Nodo, c: Contexto): V {
     case "bool": return n.v;
     case "vazio": return null;
     case "tabelaRef": return avaliar(resolverTabelaRef(n, c), c);
+    case "nome": {
+      profundidadeDeNomes++;
+      try {
+        return avaliar(resolverNome(n, c), c);
+      } finally {
+        profundidadeDeNomes--;
+      }
+    }
     case "matriz": return n.v.map((linha) => linha.map((x) => (typeof x === "object" ? new ErroF(x.erro) : x)));
     case "err": return new ErroF(n.v === "#N/D" ? "#N/A" : n.v === "#VALOR!" ? "#VALUE!" : n.v === "#NOME?" ? "#NAME?" : n.v === "#NÚM!" ? "#NUM!" : n.v);
     case "ref": {
@@ -1608,20 +1649,20 @@ const FUNCOES: Record<string, Fn> = {
   RAND: () => Math.random(),
   RANDBETWEEN: dois((a, b) => (a > b ? E.NUM : Math.ceil(a) + Math.floor(Math.random() * (Math.floor(b) - Math.ceil(a) + 1)))),
   SUMSQ: comNum((n) => n.reduce((s, x) => s + x * x, 0)),
-  ROW: (a) => {
-    const n = a[0];
+  ROW: (a, c) => {
+    const n = semNome(a[0], c);
     return n?.t === "ref" ? n.p.l + 1 : n?.t === "range" ? Math.min(n.a.l, n.b.l) + 1 : E.VALUE;
   },
-  COLUMN: (a) => {
-    const n = a[0];
+  COLUMN: (a, c) => {
+    const n = semNome(a[0], c);
     return n?.t === "ref" ? n.p.c + 1 : n?.t === "range" ? Math.min(n.a.c, n.b.c) + 1 : E.VALUE;
   },
-  ROWS: (a) => {
-    const n = a[0];
+  ROWS: (a, c) => {
+    const n = semNome(a[0], c);
     return n?.t === "ref" ? 1 : n?.t === "range" ? Math.abs(n.b.l - n.a.l) + 1 : E.VALUE;
   },
-  COLUMNS: (a) => {
-    const n = a[0];
+  COLUMNS: (a, c) => {
+    const n = semNome(a[0], c);
     return n?.t === "ref" ? 1 : n?.t === "range" ? Math.abs(n.b.c - n.a.c) + 1 : E.VALUE;
   },
   LOOKUP: forte(([alvo, vetor, resultado]) => {

@@ -6,7 +6,7 @@ import { caminhoDasRelacoes, lerDesenhosDaAba, relacoes } from "./leitorGraficos
 import { lerTabela } from "./tabela";
 import { lerComentarios, lerLinks } from "./notas";
 import { lerTema, resolverCor, type CorXml } from "./cores";
-import { chave, LIMITE_DE_CELULAS, type Aba, type Borda, type Celula, type ConfigImpressao, type Estilo, type Flutuante, type Planilha, type Valor } from "./model";
+import { chave, LIMITE_DE_CELULAS, type NomeDefinido, type Aba, type Borda, type Celula, type ConfigImpressao, type Estilo, type Flutuante, type Planilha, type Valor } from "./model";
 import { FORMATOS_EMBUTIDOS, PT_BR, formatarValor, type Regiao } from "./numfmt";
 import { attr, decodificar, els, primeiro, textoT, type El } from "./xml";
 import { copiarFormula } from "./formulas";
@@ -320,6 +320,23 @@ function lerPagina(xml: string): ConfigImpressao | null {
   return Object.keys(cfg).length ? cfg : null;
 }
 
+/** Nomes definidos (menos os da impressão): globais vão para a pasta de trabalho, os de uma aba para a aba. */
+function lerNomesDefinidos(workbook: string, porIndice: Map<number, Aba>): NomeDefinido[] {
+  const globais: NomeDefinido[] = [];
+  for (const d of els(workbook, "definedName")) {
+    const nome = attr(d, "name");
+    const ref = decodificar(d.miolo).trim();
+    if (!nome || nome.startsWith("_xlnm.") || !ref || /#REF!/.test(ref)) continue;
+    const local = attr(d, "localSheetId");
+    if (local === null || local === undefined) globais.push({ nome, ref });
+    else {
+      const aba = porIndice.get(Number(local));
+      if (aba) (aba.nomes ??= []).push({ nome, ref });
+    }
+  }
+  return globais;
+}
+
 /** `_xlnm.Print_Area` e `_xlnm.Print_Titles` do workbook (nomes definidos por aba). */
 function lerNomesDeImpressao(workbook: string, porIndice: Map<number, Aba>): void {
   for (const d of els(workbook, "definedName")) {
@@ -430,7 +447,8 @@ export function lerXlsx(bytes: Uint8Array, opcoes: OpcoesLeitura = {}): Planilha
     abas.push(aba);
   }
   lerNomesDeImpressao(workbook, porIndice);
-  return { abas, estilos, tema };
+  const nomes = lerNomesDefinidos(workbook, porIndice);
+  return { abas, estilos, tema, ...(nomes.length ? { nomes } : {}) };
 }
 
 function lerNotasELinks(aba: Aba, caminho: string, xml: string, ler: (p: string) => string | null): void {
