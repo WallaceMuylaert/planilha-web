@@ -44,6 +44,7 @@ export interface AcoesEdicao {
   filtro(): void;
   validacao(): void;
   limparValidacao(): void;
+  nomes(): void;
   localizar(substituir: boolean): void;
   grafico(tipo: TipoGrafico): void;
   imagem(): void;
@@ -144,6 +145,7 @@ const ICONES: Record<string, string> = {
   area: "M4 4h16v16H4z M4 9h16 M9 4v16",
   tabela: "M3 4h18v16H3zM3 9h18M3 14h18M9 9v11M15 9v11",
   validar: "M4 4h12v4H4zM4 10h7v4H4zM4 16h7v4H4zM13 16l3 3 5-6",
+  nomes: "M4 6h16v12H4z M4 10h16 M9 10v8 M13 13h5 M13 16h3",
   lupa: "M10.5 4a6.5 6.5 0 110 13 6.5 6.5 0 010-13z M15.5 15.5L20 20",
   imagem: "M4 5h16v14H4z M4 16l5-5 4 4 3-3 4 4 M15.5 9h.01",
   condicional: "M4 4h16v16H4z M4 9h16 M4 14h16 M10 4v16 M13 11h5 M13 16.5h3",
@@ -525,6 +527,7 @@ export function criarFaixa(a: AcoesFaixa): Faixa {
         grandes("Validação", "Limita o que pode ser digitado nas células selecionadas (lista suspensa, números, datas...)", "validar", () => ed.validacao()),
         g(botao("Remover validação", "Tira a validação das células selecionadas", depois(() => ed.limparValidacao()), { rotulo: "Remover" })),
       ),
+      grupo(grandes("Nomes", "Gerenciador de nomes: lista, cria, troca e exclui nomes definidos (Ctrl+F3)", "nomes", () => ed.nomes())),
       grupo(grandes("Filtro", "Liga ou desliga o filtro na tabela selecionada (Ctrl+Shift+L)", "funil", () => ed.filtro()), grandes("Localizar", "Localizar e substituir (Ctrl+F / Ctrl+H)", "lupa", () => ed.localizar(true))),
       grupo(grandes("Classificar A→Z", "Ordena as linhas da seleção pela coluna da célula ativa, do menor para o maior", "az", () => ed.ordenar(true)), grandes("Classificar Z→A", "Ordena as linhas da seleção pela coluna da célula ativa, do maior para o menor", "za", () => ed.ordenar(false)), grandes("Personalizada", "Classifica por mais de uma coluna (ex.: setor e depois nome)", "az", () => ed.ordenarPersonalizado())),
       grupo(grandes("Para baixo", "Repete a primeira linha da seleção nas outras (Ctrl+D)", "preencherBaixo", () => ed.preencher("baixo")), grandes("À direita", "Repete a primeira coluna da seleção nas outras (Ctrl+R)", "direita", () => ed.preencher("direita"))),

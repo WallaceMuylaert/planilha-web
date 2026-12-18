@@ -2459,6 +2459,7 @@ export class VisualizadorPlanilha {
       grafico: (tipo) => void this.inserirGrafico(tipo),
       filtro: () => this.alternarFiltro(),
       validacao: () => void this.editarValidacao(),
+      nomes: () => void this.gerenciarNomes(),
       tabela: (acao) => this.tabela(acao),
       comentario: () => void this.editarComentario(),
       link: () => void this.editarLink(),
@@ -2645,6 +2646,9 @@ export class VisualizadorPlanilha {
       const f = this.#foco && !e.shiftKey ? ativa : ativa;
       const r = k === "Enter" ? (e.shiftKey ? "ArrowUp" : "ArrowDown") : e.shiftKey ? "ArrowLeft" : "ArrowRight";
       this.#irPara(this.#moverDe(f, r, false, true), false);
+    } else if (ed && k === "F3" && e.ctrlKey) {
+      e.preventDefault();
+      void this.gerenciarNomes();
     } else if (ed && k === "F2" && e.shiftKey) {
       e.preventDefault();
       void this.editarComentario();
@@ -3104,6 +3108,149 @@ export class VisualizadorPlanilha {
     if (erro) return erro;
     this.#executar(comandoDefinirNome(p, nome, refDoIntervalo(aba, r), soNestaAba ? aba : null));
     return null;
+  }
+
+  /** Como `definirNome`, mas com a referência escrita (ex.: `Dados!$A$1:$B$5`, `1.5`, `SOMA(A1:A3)`), no formato da tela. */
+  definirNomeComRef(nome: string, refDaTela: string, soNestaAba = false): string | null {
+    const p = this.#planilha;
+    if (!p || !this.#opcoes.editavel) return "Não dá para definir nomes agora.";
+    const erro = erroDoNomeDefinido(nome);
+    if (erro) return erro;
+    const ref = formulaDeTela(refDaTela.trim().replace(/^=/, ""), this.#regiao);
+    if (!ref) return "A referência não é válida. Exemplos: Dados!$A$1:$B$5, 1,5 ou SOMA(A1:A3).";
+    this.#executar(comandoDefinirNome(p, nome, ref, soNestaAba ? this.#aba : null));
+    return null;
+  }
+
+  /** Janela com todos os nomes: trocar a referência, excluir e criar. Cada mudança entra no histórico (Ctrl+Z). */
+  gerenciarNomes(): Promise<void> {
+    const p = this.#planilha;
+    if (!p || !this.#opcoes.editavel) return Promise.resolve();
+    this.#confirmarEdicao();
+    return new Promise((fim) => {
+      const fundo = document.createElement("div");
+      Object.assign(fundo.style, { position: "fixed", inset: "0", zIndex: "1000", display: "flex", alignItems: "center", justifyContent: "center", background: "rgba(0,0,0,.35)" });
+      const caixa = document.createElement("div");
+      caixa.setAttribute("role", "dialog");
+      caixa.setAttribute("aria-label", "Gerenciador de nomes");
+      Object.assign(caixa.style, { display: "flex", flexDirection: "column", gap: "10px", width: "640px", maxWidth: "94%", maxHeight: "86%", padding: "16px", borderRadius: "10px", background: v("faixaBg"), color: v("botaoTexto"), boxShadow: "0 10px 30px rgba(0,0,0,.35)", font: "13px system-ui, sans-serif" });
+      const estiloCampo = { padding: "5px 8px", borderRadius: "6px", border: `1px solid ${v("borda")}`, background: "transparent", color: "inherit", font: "inherit", minWidth: "0" };
+      const botao = (texto: string): HTMLButtonElement => {
+        const b = document.createElement("button");
+        b.type = "button";
+        b.textContent = texto;
+        Object.assign(b.style, { padding: "4px 10px", borderRadius: "6px", border: `1px solid ${v("borda")}`, background: "transparent", color: "inherit", font: "inherit", cursor: "pointer" });
+        return b;
+      };
+      const aviso = document.createElement("div");
+      aviso.setAttribute("role", "alert");
+      aviso.style.color = "#d13438";
+      const lista = document.createElement("div");
+      Object.assign(lista.style, { display: "flex", flexDirection: "column", gap: "6px", overflow: "auto", minHeight: "60px" });
+      const aoTeclar = (e: KeyboardEvent): void => {
+        if (e.key === "Escape") {
+          e.stopPropagation();
+          sair();
+        }
+      };
+      // no documento (e não na janela): o foco some quando a lista é redesenhada
+      document.addEventListener("keydown", aoTeclar, true);
+      const sair = (): void => {
+        document.removeEventListener("keydown", aoTeclar, true);
+        fundo.remove();
+        this.#rolagem.focus({ preventScroll: true });
+        fim();
+      };
+      const desenhar = (): void => {
+        lista.replaceChildren();
+        const itens = [
+          ...(this.#planilha?.abas.flatMap((a) => (a.nomes ?? []).map((x) => ({ ...x, aba: a }))) ?? []),
+          ...(this.#planilha?.nomes ?? []).map((x) => ({ ...x, aba: null as Aba | null })),
+        ];
+        if (!itens.length) {
+          const vazio = document.createElement("div");
+          vazio.textContent = "Nenhum nome definido ainda. Crie um abaixo ou digite um nome na caixa de nome.";
+          vazio.style.opacity = "0.75";
+          lista.append(vazio);
+        }
+        for (const it of itens) {
+          const linha = document.createElement("div");
+          Object.assign(linha.style, { display: "grid", gridTemplateColumns: "130px 1fr 110px auto auto", gap: "6px", alignItems: "center" });
+          const nome = document.createElement("strong");
+          nome.textContent = it.nome;
+          nome.style.overflow = "hidden";
+          nome.style.textOverflow = "ellipsis";
+          const ref = document.createElement("input");
+          ref.value = formulaParaTela(it.ref, this.#regiao);
+          ref.setAttribute("aria-label", `Refere-se a, nome ${it.nome}`);
+          Object.assign(ref.style, estiloCampo);
+          const escopo = document.createElement("span");
+          escopo.textContent = it.aba ? it.aba.nome : "Pasta de trabalho";
+          escopo.style.opacity = "0.75";
+          escopo.style.overflow = "hidden";
+          escopo.style.textOverflow = "ellipsis";
+          const salvar = botao("Salvar");
+          salvar.addEventListener("click", () => {
+            if (formulaDeTela(ref.value.trim().replace(/^=/, ""), this.#regiao) === (it.ref)) return;
+            const antes = this.#aba;
+            const alvo = it.aba;
+            const erro = alvo && alvo !== antes ? "Para trocar um nome de outra aba, vá até ela." : this.definirNomeComRef(it.nome, ref.value, !!alvo);
+            aviso.textContent = erro ?? "";
+            if (!erro) desenhar();
+          });
+          const excluir = botao("Excluir");
+          excluir.addEventListener("click", () => {
+            const c = this.#planilha ? comandoExcluirNome(this.#planilha, it.nome, it.aba) : null;
+            if (c) this.#executar(c);
+            aviso.textContent = "";
+            desenhar();
+          });
+          linha.append(nome, ref, escopo, salvar, excluir);
+          lista.append(linha);
+        }
+      };
+      // criar
+      const novo = document.createElement("form");
+      Object.assign(novo.style, { display: "grid", gridTemplateColumns: "130px 1fr 110px auto", gap: "6px", alignItems: "center", borderTop: `1px solid ${v("borda")}`, paddingTop: "10px" });
+      const nNome = document.createElement("input");
+      nNome.placeholder = "Novo nome";
+      nNome.setAttribute("aria-label", "Novo nome");
+      const nRef = document.createElement("input");
+      nRef.placeholder = "Refere-se a";
+      nRef.setAttribute("aria-label", "Refere-se a (novo nome)");
+      const sel = this.#intervaloUtil();
+      if (sel && this.#aba) nRef.value = formulaParaTela(refDoIntervalo(this.#aba, sel), this.#regiao);
+      const nEscopo = document.createElement("select");
+      nEscopo.setAttribute("aria-label", "Escopo do novo nome");
+      nEscopo.append(new Option("Pasta de trabalho", "pasta"), new Option("Esta aba", "aba"));
+      for (const o of Array.from(nEscopo.options)) Object.assign(o.style, { background: v("faixaBg"), color: v("botaoTexto") });
+      for (const el of [nNome, nRef, nEscopo]) Object.assign(el.style, estiloCampo);
+      const criar = botao("Criar");
+      criar.type = "submit";
+      novo.append(nNome, nRef, nEscopo, criar);
+      novo.addEventListener("submit", (e) => {
+        e.preventDefault();
+        const erro = this.definirNomeComRef(nNome.value.trim(), nRef.value, nEscopo.value === "aba");
+        aviso.textContent = erro ?? "";
+        if (!erro) {
+          nNome.value = "";
+          desenhar();
+        }
+      });
+      const rodape = document.createElement("div");
+      Object.assign(rodape.style, { display: "flex", justifyContent: "flex-end" });
+      const fechar = botao("Fechar");
+      fechar.addEventListener("click", sair);
+      rodape.append(fechar);
+      const titulo = document.createElement("strong");
+      titulo.textContent = "Gerenciador de nomes";
+      caixa.append(titulo, lista, aviso, novo, rodape);
+      fundo.append(caixa);
+      fundo.addEventListener("pointerdown", (e) => e.target === fundo && sair());
+      desenhar();
+      this.#raiz.append(fundo);
+      nNome.focus();
+    });
   }
 
   excluirNome(nome: string): boolean {

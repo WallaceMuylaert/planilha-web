@@ -1101,6 +1101,46 @@ console.log("Nomes definidos (caixa de nome)");
   await p.close();
 }
 
+console.log("Gerenciador de nomes");
+{
+  const p = await abrir();
+  await p.evaluate(() => { for (let i = 0; i < 3; i++) window.__v.definirCelula(20 + i, 0, String(10 * (i + 1))); });
+  await clicar(p, 20, 0);
+  await p.keyboard.down("Shift");
+  await clicar(p, 22, 0);
+  await p.keyboard.up("Shift");
+  await p.keyboard.press("Control+F3");
+  const dlg = p.getByRole("dialog", { name: "Gerenciador de nomes" });
+  await dlg.waitFor({ timeout: 3000 });
+  ok(true, "Ctrl+F3 abre o gerenciador");
+  ok((await dlg.textContent()).includes("Nenhum nome definido"), "sem nomes: mostra o aviso");
+  ok((await dlg.getByLabel("Refere-se a (novo nome)").inputValue()).includes("$A$21:$A$23"), `o campo já vem com a seleção (${await dlg.getByLabel("Refere-se a (novo nome)").inputValue()})`);
+  await dlg.getByLabel("Novo nome", { exact: true }).fill("A B");
+  await dlg.getByRole("button", { name: "Criar" }).click();
+  ok((await dlg.getByRole("alert").textContent()).length > 0, "nome inválido mostra o motivo");
+  await dlg.getByLabel("Novo nome", { exact: true }).fill("Vendas");
+  await dlg.getByRole("button", { name: "Criar" }).click();
+  ok(await p.evaluate(() => window.__v.nomes.some((n) => n.nome === "Vendas")), "criar define o nome");
+  ok((await dlg.textContent()).includes("Vendas") && (await dlg.textContent()).includes("Pasta de trabalho"), "o nome aparece na lista com o escopo");
+  await p.evaluate(() => window.__v.definirCelula(20, 3, "=SOMA(Vendas)"));
+  ok((await celula(p, 20, 3))?.valor === 60, "a fórmula usa o nome criado");
+  await dlg.getByLabel("Refere-se a, nome Vendas").fill("Vendas!$A$21:$A$22");
+  await dlg.getByRole("button", { name: "Salvar" }).click();
+  ok((await celula(p, 20, 3))?.valor === 30, `trocar a referência recalcula (${(await celula(p, 20, 3))?.valor})`);
+  await dlg.getByLabel("Refere-se a, nome Vendas").fill("Vendas!$A$21:$A$22+");
+  await dlg.getByRole("button", { name: "Salvar" }).click();
+  ok((await dlg.getByRole("alert").textContent()).length > 0 && (await celula(p, 20, 3))?.valor === 30, "referência inválida é recusada e nada muda");
+  await dlg.getByRole("button", { name: "Excluir" }).click();
+  ok(await p.evaluate(() => window.__v.nomes.length === 0), "excluir remove o nome");
+  ok((await celula(p, 20, 3))?.texto === "#NAME?", "quem usava o nome passa a dar #NAME?");
+  await p.keyboard.press("Escape");
+  ok(!(await dlg.isVisible()), "Esc fecha");
+  for (let i = 0; i < 4; i++) await p.evaluate(() => window.__v.desfazer());
+  ok(await p.evaluate(() => window.__v.nomes.length === 0 && !window.__v.planilha.abas[0].celulas.has("20,3")), "desfazer volta passo a passo");
+  ok(p.erros.length === 0, `sem erros no console ${p.erros.join(" | ")}`);
+  await p.close();
+}
+
 console.log("Abrir arquivo grande (em segundo plano)");
 {
   const p = await abrir();

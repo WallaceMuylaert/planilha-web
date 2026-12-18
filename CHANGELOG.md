@@ -13,7 +13,7 @@ Segue [Versionamento Semântico](https://semver.org/lang/pt-BR/). Enquanto a ver
 - **Abas ocultas** (ocultar e reexibir); continuam no arquivo.
 - **Recuo e orientação do texto:** aumentar e diminuir recuo; texto inclinado (±45°), girado (±90°) e empilhado; a linha cresce para o texto inclinado caber. Lido e gravado no `.xlsx` e lido no `.xlsb`; na impressão saem o recuo, o texto de lado e o empilhado.
 - **Colar com fórmulas e formatos** dentro da planilha, **colar especial** (valores, fórmulas, formatos) e **menu de botão direito** nas células.
-- **Nomes definidos:** `=SOMA(Vendas)`; criados pela caixa de nome, globais ou de uma aba, lidos e gravados no `.xlsx`, acompanham inserir/excluir e renomear aba.
+- **Nomes definidos:** `=SOMA(Vendas)`; criados pela caixa de nome ou pelo **gerenciador de nomes** (Ctrl+F3: lista, cria, troca e exclui), globais ou de uma aba, lidos e gravados no `.xlsx`, acompanham inserir/excluir e renomear aba.
 - **Duplicar aba** (menu da aba): fórmulas, gráficos e tabelas da cópia ficam independentes da original.
 - **Mover abas** arrastando ou pelo menu da aba; desfazível.
 - **Classificação personalizada** com até 3 critérios.
