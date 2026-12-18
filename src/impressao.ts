@@ -1,4 +1,5 @@
 /** Impressão: monta uma página HTML com a aba (ou a área de impressão) para o navegador imprimir ou salvar em PDF. */
+import { cssDaFaixa } from "./cabecalho";
 import type { Aba, Borda, ConfigImpressao, Estilo, Intervalo } from "./model";
 export type { ConfigImpressao } from "./model";
 import { chave } from "./model";
@@ -56,10 +57,14 @@ export function intervaloDeImpressao(aba: Aba, cfg: ConfigImpressao = {}): Inter
 export function htmlDeImpressao(
   aba: Aba, estilos: Estilo[], cfg: ConfigImpressao = {}, efeito?: (l: number, c: number) => Efeito | null,
   objetos: ObjetoImpresso[] = [],
+  contexto: { arquivo?: string | undefined; agora?: Date } = {},
 ): string {
   const r = intervaloDeImpressao(aba, cfg);
   const m = cfg.margens ?? { esq: 0.7, dir: 0.7, cima: 0.75, baixo: 0.75 };
-  const pagina = `@page{size:A4 ${cfg.paisagem ? "landscape" : "portrait"};margin:${m.cima}in ${m.dir}in ${m.baixo}in ${m.esq}in}`;
+  const ctxCab = { arquivo: contexto.arquivo, aba: aba.nome, agora: contexto.agora ?? new Date() };
+  // cabeçalho e rodapé nas margens da página (caixas de margem do CSS: Chrome e Edge; Firefox ainda ignora)
+  const faixas = cssDaFaixa(cfg.cabecalho, "top", ctxCab) + cssDaFaixa(cfg.rodape, "bottom", ctxCab);
+  const pagina = `@page{size:A4 ${cfg.paisagem ? "landscape" : "portrait"};margin:${m.cima}in ${m.dir}in ${m.baixo}in ${m.esq}in;${faixas}}`;
   const cabeca = `<!DOCTYPE html><html><head><meta charset="utf-8"><title>${esc(aba.nome)}</title><style>${pagina}
 body{margin:0;-webkit-print-color-adjust:exact;print-color-adjust:exact}
 table{border-collapse:collapse;table-layout:fixed}

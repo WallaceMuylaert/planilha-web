@@ -309,6 +309,13 @@ function lerPagina(xml: string): ConfigImpressao | null {
   if (attr(ps, "orientation") === "landscape") cfg.paisagem = true;
   const ajuste = attr(primeiro(xml, "pageSetUpPr"), "fitToPage");
   if ((ajuste === "1" || ajuste === "true") && (attr(ps, "fitToWidth") ?? "1") === "1") cfg.ajustarLargura = true;
+  const hf = primeiro(xml, "headerFooter");
+  if (hf) {
+    const cab = primeiro(hf.miolo, "oddHeader")?.miolo;
+    const rod = primeiro(hf.miolo, "oddFooter")?.miolo;
+    if (cab) cfg.cabecalho = decodificar(cab);
+    if (rod) cfg.rodape = decodificar(rod);
+  }
   const pm = primeiro(xml, "pageMargins");
   if (pm) {
     const n = (a: string, p: number): number => {

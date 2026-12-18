@@ -118,7 +118,7 @@ Legenda do U2: ✅ feito · 🟡 parcial · ❌ falta. Caixinha: `[x]` quando o 
 | Imprimir e salvar em PDF | ? | ✅ | diálogo do navegador | [x] |
 | Orientação, ajustar à largura, área, linhas repetidas | ? | ✅ | lido e gravado no `.xlsx` | [x] |
 | Margens e tamanho do papel pela tela | ? | 🟡 | lê e grava as margens; sem tela para mudar | [ ] |
-| Cabeçalho e rodapé, numeração de páginas | ? | ❌ | | [ ] |
+| Cabeçalho e rodapé, numeração de páginas | ? | 🟡 | esquerda/centro/direita, &P &N &D &A &F, no `.xlsx`; sai no Chrome/Edge (Firefox ignora); falta primeira página diferente e pares/ímpares | [ ] |
 | Quebras de página manuais e visualização | ? | ❌ | | [ ] |
 
 ## Tela, celular e acessibilidade

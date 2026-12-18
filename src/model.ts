@@ -140,6 +140,9 @@ export interface ConfigImpressao {
   area?: Intervalo | undefined;
   /** Linhas repetidas no alto de cada página (0-based, inclusivas). */
   repetirLinhas?: { l1: number; l2: number } | undefined;
+  /** Cabeçalho e rodapé no formato do Excel (`&LEsq&CCentro&RDir`, `&P` página, `&N` total, `&D` data, `&A` aba, `&F` arquivo). */
+  cabecalho?: string | undefined;
+  rodape?: string | undefined;
   /** Margens em polegadas, como no .xlsx. */
   margens?: { esq: number; dir: number; cima: number; baixo: number } | undefined;
 }

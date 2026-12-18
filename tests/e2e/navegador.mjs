@@ -1141,6 +1141,64 @@ console.log("Gerenciador de nomes");
   await p.close();
 }
 
+console.log("Cabeçalho e rodapé de impressão");
+{
+  const p = await abrir();
+  await p.evaluate(() => {
+    window.__impressoes = [];
+    new MutationObserver((ms) => {
+      for (const m of ms) for (const n of m.addedNodes) {
+        if (n instanceof HTMLIFrameElement && n.title === "Impressão") n.contentWindow.print = () => window.__impressoes.push(n.contentDocument.documentElement.outerHTML);
+      }
+    }).observe(document.body, { childList: true });
+  });
+  // muitas linhas, para sair em mais de uma página
+  await p.evaluate(() => { for (let i = 0; i < 160; i++) window.__v.definirCelula(60 + i, 0, `linha ${i + 1}`); });
+  await clicar(p, 20, 0);
+  await p.getByRole("button", { name: "Layout", exact: true }).first().click();
+  await p.getByRole("button", { name: "Cabeçalho e rodapé", exact: true }).click();
+  const dlg = p.getByRole("dialog", { name: "Cabeçalho e rodapé" });
+  await dlg.waitFor({ timeout: 3000 });
+  await dlg.getByLabel("Cabeçalho, centro").fill("Relatório TESTE &A");
+  await dlg.getByLabel("Rodapé, esquerda").fill("Arquivo &F");
+  await dlg.getByLabel("Rodapé, direita").fill("Página &P de &N");
+  await dlg.getByRole("button", { name: "OK" }).click();
+  const imp = await p.evaluate(() => window.__v.planilha.abas[0].impressao);
+  ok(imp?.cabecalho === "&CRelatório TESTE &A" && imp?.rodape === "&LArquivo &F&RPágina &P de &N", `a janela grava o texto do Excel (${JSON.stringify(imp)})`);
+  await p.keyboard.press("Control+z");
+  ok(!(await p.evaluate(() => window.__v.planilha.abas[0].impressao?.cabecalho)), "Ctrl+Z desfaz");
+  await p.keyboard.press("Control+y");
+  ok(!!(await p.evaluate(() => window.__v.planilha.abas[0].impressao?.cabecalho)), "Ctrl+Y refaz");
+  await p.keyboard.press("Control+p");
+  await p.waitForFunction(() => window.__impressoes.length > 0, null, { timeout: 5000 });
+  const html = await p.evaluate(() => window.__impressoes[0]);
+  ok(html.includes("@top-center") && html.includes("counter(pages)"), "o HTML de impressão leva o cabeçalho e o rodapé");
+  // o navegador de verdade desenha: gera o PDF e lê o texto
+  const { writeFileSync, mkdtempSync } = await import("node:fs");
+  const { tmpdir } = await import("node:os");
+  const { execFileSync } = await import("node:child_process");
+  const dir = mkdtempSync(`${tmpdir()}/u2pdf-`);
+  const q = await b.newPage();
+  await q.setContent(html);
+  await q.pdf({ path: `${dir}/saida.pdf`, preferCSSPageSize: true, printBackground: true });
+  await q.close();
+  let texto = "";
+  try {
+    texto = execFileSync("pdftotext", ["-layout", `${dir}/saida.pdf`, "-"], { encoding: "utf8" });
+  } catch {
+    texto = "";
+  }
+  if (!texto) console.log("  (pdftotext indisponível: conferência do PDF pulada)");
+  else {
+    const paginas = texto.split("\f").filter((t) => t.trim()).length;
+    ok(paginas >= 2, `o PDF tem mais de uma página (${paginas})`);
+    ok(texto.includes("Relatório TESTE") && texto.includes("Arquivo"), "o PDF mostra o cabeçalho e o rodapé");
+    ok(new RegExp(`Página 1 de ${paginas}\\b`).test(texto) && new RegExp(`Página ${paginas} de ${paginas}\\b`).test(texto), `a numeração de páginas vale (1 de ${paginas} … ${paginas} de ${paginas})`);
+  }
+  ok(p.erros.length === 0, `sem erros no console ${p.erros.join(" | ")}`);
+  await p.close();
+}
+
 console.log("Abrir arquivo grande (em segundo plano)");
 {
   const p = await abrir();

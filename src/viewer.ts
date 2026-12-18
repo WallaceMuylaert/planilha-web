@@ -5,6 +5,7 @@ import { formulaDeTela, formulaParaTela, recalcular } from "./formulas";
 import { deTSV, paraTSV } from "./colar";
 import { pareceCabecalho, expandirMesclagens, intervaloEntre, moverSeta, regiaoAtual, semCabecalho, type Posicao, type Tecla } from "./selecao";
 import { carregarFonte, fontesDoComputador, permissaoDeFontesConcedida, pilhaDeFonte, podeLerFontesDoComputador } from "./fontes";
+import { dividirCabecalho, juntarCabecalho, type PartesDoTexto } from "./cabecalho";
 import { acharNome, comandoDefinirNome, comandoExcluirNome, destinoDoNome, erroDoNomeDefinido, refDoIntervalo } from "./nomes";
 import { abasVisiveis, comandoOcultarAba, abaVazia, comandoDuplicarAba, comandoExcluirAba, comandoMoverAba, comandoNovaAba, comandoRenomearAba, erroDoNome, nomeLivre } from "./abas";
 import { areaDaAlca, mudancasAutoPreencher, type Sentido } from "./autopreencher";
@@ -2394,7 +2395,7 @@ export class VisualizadorPlanilha {
 
   #acoesDeEdicao(): AcoesEdicao {
     return {
-      pagina: (acao) => this.configurarImpressao(acao),
+      pagina: (acao) => (acao === "cabecalho" ? void this.editarCabecalhoRodape() : this.configurarImpressao(acao)),
       desfazer: () => this.desfazer(),
       refazer: () => this.refazer(),
       salvar: () => this.salvar(),
@@ -3485,7 +3486,7 @@ export class VisualizadorPlanilha {
     const aba = this.#aba;
     const p = this.#planilha;
     if (!aba || !p) return;
-    const html = htmlDeImpressao(aba, p.estilos, aba.impressao ?? {}, this.#criarEfeito(aba, p.estilos), this.#objetosParaImprimir(aba, p));
+    const html = htmlDeImpressao(aba, p.estilos, aba.impressao ?? {}, this.#criarEfeito(aba, p.estilos), this.#objetosParaImprimir(aba, p), { arquivo: this.#nomeDoArquivo, agora: new Date() });
     const quadro = document.createElement("iframe");
     quadro.setAttribute("aria-hidden", "true");
     quadro.title = "Impressão";
@@ -3544,6 +3545,102 @@ export class VisualizadorPlanilha {
       desfazer() {
         aba.impressao = antes;
       },
+    });
+  }
+
+  /** Janela para o cabeçalho e o rodapé da impressão (códigos do Excel: &P página, &N total, &D data, &A aba, &F arquivo). */
+  editarCabecalhoRodape(): Promise<void> {
+    const aba = this.#aba;
+    if (!aba || !this.#opcoes.editavel) return Promise.resolve();
+    this.#confirmarEdicao();
+    return new Promise((fim) => {
+      const fundo = document.createElement("div");
+      Object.assign(fundo.style, { position: "fixed", inset: "0", zIndex: "1000", display: "flex", alignItems: "center", justifyContent: "center", background: "rgba(0,0,0,.35)" });
+      const caixa = document.createElement("form");
+      caixa.setAttribute("role", "dialog");
+      caixa.setAttribute("aria-label", "Cabeçalho e rodapé");
+      Object.assign(caixa.style, { display: "flex", flexDirection: "column", gap: "10px", width: "520px", maxWidth: "94%", padding: "16px", borderRadius: "10px", background: v("faixaBg"), color: v("botaoTexto"), boxShadow: "0 10px 30px rgba(0,0,0,.35)", font: "13px system-ui, sans-serif" });
+      const estiloCampo = { padding: "5px 8px", borderRadius: "6px", border: `1px solid ${v("borda")}`, background: "transparent", color: "inherit", font: "inherit", minWidth: "0" };
+      const atual = aba.impressao ?? {};
+      const grupo = (titulo: string, cru: string | undefined): { el: HTMLElement; ler: () => string } => {
+        const partes = dividirCabecalho(cru ?? "");
+        const g = document.createElement("fieldset");
+        Object.assign(g.style, { display: "grid", gridTemplateColumns: "repeat(3, 1fr)", gap: "6px", border: `1px solid ${v("borda")}`, borderRadius: "8px", padding: "8px" });
+        const lg = document.createElement("legend");
+        lg.textContent = titulo;
+        g.append(lg);
+        const campos = (["esq", "cen", "dir"] as const).map((k) => {
+          const i = document.createElement("input");
+          i.value = partes[k];
+          i.setAttribute("aria-label", `${titulo}, ${k === "esq" ? "esquerda" : k === "cen" ? "centro" : "direita"}`);
+          i.placeholder = k === "esq" ? "Esquerda" : k === "cen" ? "Centro" : "Direita";
+          Object.assign(i.style, estiloCampo);
+          g.append(i);
+          return [k, i] as const;
+        });
+        return { el: g, ler: () => juntarCabecalho(Object.fromEntries(campos.map(([k, i]) => [k, i.value])) as unknown as PartesDoTexto) };
+      };
+      const cab = grupo("Cabeçalho", atual.cabecalho);
+      const rod = grupo("Rodapé", atual.rodape);
+      const dica = document.createElement("div");
+      dica.textContent = "Códigos: &P número da página · &N total de páginas · &D data · &T hora · &A nome da aba · &F nome do arquivo · && um & de verdade. Aparece ao imprimir ou salvar em PDF (Chrome e Edge).";
+      Object.assign(dica.style, { opacity: "0.75", fontSize: "12px" });
+      const botoes = document.createElement("div");
+      Object.assign(botoes.style, { display: "flex", justifyContent: "flex-end", gap: "8px" });
+      const botao = (t: string, tipo: "submit" | "button"): HTMLButtonElement => {
+        const b = document.createElement("button");
+        b.type = tipo;
+        b.textContent = t;
+        Object.assign(b.style, { padding: "5px 14px", borderRadius: "6px", border: `1px solid ${v("borda")}`, background: "transparent", color: "inherit", font: "inherit", cursor: "pointer" });
+        return b;
+      };
+      const cancelar = botao("Cancelar", "button");
+      botoes.append(cancelar, botao("OK", "submit"));
+      const titulo = document.createElement("strong");
+      titulo.textContent = "Cabeçalho e rodapé";
+      caixa.append(titulo, cab.el, rod.el, dica, botoes);
+      fundo.append(caixa);
+      const aoTeclar = (e: KeyboardEvent): void => {
+        if (e.key === "Escape") {
+          e.stopPropagation();
+          sair();
+        }
+      };
+      document.addEventListener("keydown", aoTeclar, true);
+      const sair = (): void => {
+        document.removeEventListener("keydown", aoTeclar, true);
+        fundo.remove();
+        this.#rolagem.focus({ preventScroll: true });
+        fim();
+      };
+      cancelar.addEventListener("click", sair);
+      fundo.addEventListener("pointerdown", (e) => e.target === fundo && sair());
+      caixa.addEventListener("submit", (e) => {
+        e.preventDefault();
+        const antes = aba.impressao ? { ...aba.impressao } : undefined;
+        const novo = { ...(aba.impressao ?? {}) };
+        const c = cab.ler();
+        const r = rod.ler();
+        if (c) novo.cabecalho = c;
+        else delete novo.cabecalho;
+        if (r) novo.rodape = r;
+        else delete novo.rodape;
+        const depois = Object.keys(novo).length ? novo : undefined;
+        if (JSON.stringify(depois) !== JSON.stringify(antes)) {
+          this.#executar({
+            rotulo: "Cabeçalho e rodapé",
+            fazer() {
+              aba.impressao = depois;
+            },
+            desfazer() {
+              aba.impressao = antes;
+            },
+          });
+        }
+        sair();
+      });
+      this.#raiz.append(fundo);
+      (cab.el.querySelector("input") as HTMLInputElement).focus();
     });
   }
 
