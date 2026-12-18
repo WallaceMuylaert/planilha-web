@@ -3,6 +3,9 @@ import { Construtor } from "./construir";
 import { INDEXADAS } from "./cores";
 import type { Borda, Celula, Estilo, Planilha } from "./model";
 import { decodificarFormula } from "./xlsbformula";
+import { lerDicaDeLink, lerFormas, lerGrupoDeDesenhos, lerHlink } from "./xlsdesenho";
+import { resolverTamanho } from "./xlsx";
+import type { Imagem, Link } from "./model";
 import { FORMATOS_EMBUTIDOS, PT_BR, type Regiao } from "./numfmt";
 
 /** Leitor de .xls (Excel 97-2003, BIFF8 dentro de um arquivo composto OLE): valores, formatos, fontes, cores, bordas, mesclagens, tamanhos e painéis. Fórmulas vêm só com o resultado salvo. */
@@ -91,6 +94,19 @@ function registros(fluxo: Uint8Array): Registro[] {
     o += 4 + len;
   }
   return lista;
+}
+
+/** Os dados de um registro com as continuações emendadas (desenhos grandes vêm em vários CONTINUE). */
+function juntarRegistro(r: Registro): Uint8Array {
+  if (!r.continuacoes.length) return r.dados;
+  const partes = [r.dados, ...r.continuacoes];
+  const out = new Uint8Array(partes.reduce((s, p) => s + p.length, 0));
+  let o = 0;
+  for (const p of partes) {
+    out.set(p, o);
+    o += p.length;
+  }
+  return out;
 }
 
 /** Leitor que atravessa as continuações: no começo de cada uma, um texto em andamento traz de novo o byte de compressão. */
@@ -189,6 +205,7 @@ export function lerXls(bytes: Uint8Array, opcoes: OpcoesXls = {}): Planilha {
   const nomesBrutos: Array<{ nome: string; rgce: Uint8Array; itab: number; embutido: boolean }> = []; // na ordem do arquivo: PtgName usa o número
   const supInterna: boolean[] = [];
   const xtis: Array<{ sup: number; a: number; b: number }> = [];
+  let figuras: Array<{ mime: string; dados: Uint8Array } | null> = [];
 
   const cor = (i: number): string | undefined => (i >= 8 && i < 64 ? paleta[i] : i < 8 ? paleta[i] : undefined);
 
@@ -273,6 +290,7 @@ export function lerXls(bytes: Uint8Array, opcoes: OpcoesXls = {}): Planilha {
         else nomesBrutos.push({ nome, rgce: new Uint8Array(0), itab: 0, embutido: true });
         break;
       }
+      case 0x00eb: figuras = lerGrupoDeDesenhos(juntarRegistro(r)); break; // grupo de desenhos: as imagens da pasta
       case 0x01ae: supInterna.push(r.dados.length >= 4 && d.getUint16(2, true) === 0x0401); break; // SupBook: 0x0401 = esta pasta de trabalho
       case 0x0017: { // ExternSheet: (livro, primeira aba, última aba)
         const n = d.getUint16(0, true);
@@ -327,6 +345,9 @@ export function lerXls(bytes: Uint8Array, opcoes: OpcoesXls = {}): Planilha {
     let painel: [number, number] = [0, 0];
     let formulaPendente: { l: number; c: number; xf: number; rgce: Uint8Array | null } | null = null;
     const pendentes: Array<{ l: number; c: number; cel: Celula }> = [];
+    const links = new Map<string, Link>();
+    const dicas: Array<{ l: number; c: number; dica: string }> = [];
+    const formas: ReturnType<typeof lerFormas> = [];
     const compartilhadas: Array<{ l1: number; l2: number; c1: number; c2: number; rgce: Uint8Array }> = [];
     const comFormula = (cel: Celula | undefined, l: number, c: number, rgce: Uint8Array | null): void => {
       if (!cel || !rgce || !rgce.length) return;
@@ -426,6 +447,18 @@ export function lerXls(bytes: Uint8Array, opcoes: OpcoesXls = {}): Planilha {
           aba.mostrarGrade = (g & 0x02) !== 0;
           break;
         }
+        case 0x01b8: { // HLINK
+          const h = lerHlink(r.dados);
+          if (!h) break;
+          for (let ll = h.l1; ll <= Math.min(h.l2, h.l1 + 999); ll++) for (let cc = h.c1; cc <= Math.min(h.c2, h.c1 + 99); cc++) links.set(`${ll},${cc}`, h.link);
+          break;
+        }
+        case 0x0800: { // dica do link
+          const t = lerDicaDeLink(r.dados);
+          if (t) dicas.push(t);
+          break;
+        }
+        case 0x00ec: formas.push(...lerFormas(juntarRegistro(r))); break; // MSODRAWING: figuras e onde ficam
         case 0x0041: painel = [d.getUint16(2, true), d.getUint16(0, true)]; break;
         default: break;
       }
@@ -437,6 +470,24 @@ export function lerXls(bytes: Uint8Array, opcoes: OpcoesXls = {}): Planilha {
       if (f) p.cel.formula = f;
     }
     if (congelado) [aba.congelarLinhas, aba.congelarColunas] = painel;
+    for (const t of dicas) {
+      const l = links.get(`${t.l},${t.c}`);
+      if (l) for (const [k, x] of links) if (x === l) links.set(k, { ...l, dica: t.dica });
+    }
+    if (links.size) aba.links = links;
+    const imagens: Imagem[] = [];
+    for (const f of formas) {
+      const fig = figuras[f.figura - 1];
+      if (!fig) continue;
+      const larg = (c: number): number => aba.largurasColunas.get(c) ?? aba.larguraPadrao;
+      const alt = (l: number): number => aba.alturasLinhas.get(l) ?? aba.alturaPadrao;
+      const img: Imagem & { _fim?: { l: number; c: number; dx: number; dy: number } } = {
+        tipo: "imagem", mime: fig.mime, dados: fig.dados, l: f.l1, c: f.c1, dx: (f.dx1 / 1024) * larg(f.c1), dy: (f.dy1 / 256) * alt(f.l1), largura: 0, altura: 0,
+        _fim: { l: f.l2, c: f.c2, dx: (f.dx2 / 1024) * larg(f.c2), dy: (f.dy2 / 256) * alt(f.l2) },
+      };
+      imagens.push(resolverTamanho(aba, img));
+    }
+    if (imagens.length) aba.imagens = imagens;
   }
   for (const n of nomesDefinidos) {
     if (n.aba === null) (b.planilha.nomes ??= []).push({ nome: n.nome, ref: n.ref });

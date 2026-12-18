@@ -65,7 +65,7 @@ export function workbookDeTeste(): Uint8Array {
 
 /** Fórmulas BIFF8: `celulas` são registros já montados da aba "Dados"; a aba "Outra" tem 9 em A1. */
 export const biff = { u16, u32, f64, celula, texto16 };
-export function workbookComFormulas(celulas: number[][], nomes: number[][] = []): Uint8Array {
+export function workbookComFormulas(celulas: number[][], nomes: number[][] = [], extras: { globais?: number[][]; aba?: number[][] } = {}): Uint8Array {
   const fonte = rec(0x0031, [...u16(200), ...u16(0), ...u16(0x7fff), ...u16(400), ...u16(0), 0, 0, 0, 0, ...texto8("Arial")]);
   const globais = (pos1: number, pos2: number): number[] => [
     ...rec(0x0809, [...u16(0x0600), ...u16(0x0005), ...u16(0), ...u16(1997), ...u32(0), ...u32(0)]),
@@ -74,12 +74,13 @@ export function workbookComFormulas(celulas: number[][], nomes: number[][] = [])
     ...rec(0x01ae, [...u16(2), ...u16(0x0401)]),
     ...rec(0x0017, [...u16(2), ...u16(0), ...u16(0), ...u16(0), ...u16(0), ...u16(1), ...u16(1)]),
     ...nomes.flat(),
+    ...(extras.globais ?? []).flat(),
     ...rec(0x0085, [...u32(pos1), 0, 0, ...texto8("Dados")]),
     ...rec(0x0085, [...u32(pos2), 0, 0, ...texto8("Minha aba")]),
     ...rec(0x000a, []),
   ];
   const bof = rec(0x0809, [...u16(0x0600), ...u16(0x0010), ...u16(0), ...u16(1997), ...u32(0), ...u32(0)]);
-  const aba1 = [...bof, ...celulas.flat(), ...rec(0x000a, [])];
+  const aba1 = [...bof, ...celulas.flat(), ...(extras.aba ?? []).flat(), ...rec(0x000a, [])];
   const aba2 = [...bof, ...rec(0x0203, [...celula(0, 0, 0), ...f64(9)]), ...rec(0x000a, [])];
   const tam = globais(0, 0).length;
   return new Uint8Array([...globais(tam, tam + aba1.length), ...aba1, ...aba2]);
@@ -155,4 +156,45 @@ export function ole(fluxo: Uint8Array, mini = false): Uint8Array {
   const saida = new Uint8Array(partes.length * S);
   partes.forEach((p, i) => saida.set(p, i * S));
   return saida;
+}
+
+// ---- links e imagens (Escher)
+const utf16 = (s: string): number[] => [...s].flatMap((c) => u16(c.charCodeAt(0)));
+const URL_MONIKER = [0xe0, 0xc9, 0xea, 0x79, 0xf9, 0xba, 0xce, 0x11, 0x8c, 0x82, 0x00, 0xaa, 0x00, 0x4b, 0xa9, 0x0b];
+/** HLINK: `url` e/ou `local`; `fixo` põe um texto de exibição antes (flag 0x10). */
+export function hlink(l1: number, l2: number, c1: number, c2: number, o: { url?: string; local?: string; exibicao?: string }): number[] {
+  let flags = 0;
+  const corpo: number[] = [];
+  if (o.exibicao !== undefined) {
+    flags |= 0x10;
+    corpo.push(...u32(o.exibicao.length + 1), ...utf16(o.exibicao + "\0"));
+  }
+  if (o.url !== undefined) {
+    flags |= 0x03;
+    const bytes = utf16(o.url + "\0");
+    corpo.push(...URL_MONIKER, ...u32(bytes.length), ...bytes);
+  }
+  if (o.local !== undefined) {
+    flags |= 0x08;
+    corpo.push(...u32(o.local.length + 1), ...utf16(o.local + "\0"));
+  }
+  return rec(0x01b8, [...u16(l1), ...u16(l2), ...u16(c1), ...u16(c2), ...new Array(16).fill(0xd0), ...u32(2), ...u32(flags), ...corpo]);
+}
+export const dicaDeLink = (l: number, c: number, texto: string): number[] => rec(0x0800, [...u16(0x0800), ...u16(0), ...u16(l), ...u16(l), ...u16(c), ...u16(c), ...utf16(texto + "\0")]);
+
+const esc = (ver: number, inst: number, tipo: number, corpo: number[]): number[] => [...u16((inst << 4) | ver), ...u16(tipo), ...u32(corpo.length), ...corpo];
+/** Grupo de desenhos (MSODRAWINGGROUP) com uma figura PNG. */
+export function grupoComPng(png: number[]): number[][] {
+  const blip = esc(0, 0x6e0, 0xf01e, [...new Array(16).fill(7), 0xff, ...png]);
+  const bse = esc(2, 6, 0xf007, [6, 6, ...new Array(16).fill(7), ...u16(0xff), ...u32(blip.length), ...u32(1), ...u32(0), 0, 0, 0, 0, ...blip]);
+  return [rec(0x00eb, esc(0xf, 0, 0xf000, esc(0xf, 1, 0xf001, bse)))];
+}
+/** Desenho da aba (MSODRAWING + OBJ) com a figura 1 entre as células (l1,c1) e (l2,c2). */
+export function desenhoDaAba(figura: number, a: { c1: number; dx1: number; l1: number; dy1: number; c2: number; dx2: number; l2: number; dy2: number }): number[][] {
+  const forma = esc(0xf, 0, 0xf004, [
+    ...esc(2, 0x4b, 0xf00a, [...u32(1025), ...u32(0xa00)]),
+    ...esc(3, 1, 0xf00b, [...u16(0x4104), ...u32(figura)]),
+    ...esc(0, 0, 0xf010, [...u16(0), ...u16(a.c1), ...u16(a.dx1), ...u16(a.l1), ...u16(a.dy1), ...u16(a.c2), ...u16(a.dx2), ...u16(a.l2), ...u16(a.dy2)]),
+  ]);
+  return [rec(0x00ec, esc(0xf, 0, 0xf002, esc(0xf, 0, 0xf003, forma))), rec(0x005d, [...u16(0x15), ...u16(18), ...u16(8), ...new Array(14).fill(0)])];
 }

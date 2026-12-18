@@ -19,6 +19,7 @@ Segue [Versionamento Semântico](https://semver.org/lang/pt-BR/). Enquanto a ver
 - **Estilos de célula** (Início → Formatar → Estilos de célula…): Bom, Ruim, Neutro, Entrada, Saída, Cálculo, Nota, Títulos, Total, Moeda e outros, desfazíveis; aplicam o formato direto na seleção (não criam estilo com nome no arquivo).
 - **54 funções novas:** `PERCENTIL`, `QUARTIL`, `ORDEM.EQ/MÉD`, `MODO`, `CORREL`, `INCLINAÇÃO`, `INTERCEPÇÃO`, `RQUAD`, `PREVISÃO`, `COVARIAÇÃO`, médias geométrica e harmônica, `DESV.MÉDIO`, `DESVQ`, `COMBIN`, `PERMUT`, hiperbólicas, `IPGTO`, `PPGTO`, `DPD`, `SDA`, `EFETIVA`, `NOMINAL`, `CORRESPX`, `DEF.NÚM.DEC`, `MATRIZ.MULT`, `CLASSIFICARPOR`, `PEGAR`, `DESCARTAR`, `ESCOLHERCOLS/LINS`, `EMPILHARH/V`, `PARACOL`, `PARALIN`, `DIVIDIRTEXTO`. As de matriz espalham o resultado.
 - **Correção:** `CLASSIFICAR` e `FILTRAR` (e as funções novas de 2010 em diante) agora vão para o `.xlsx` com o prefixo `_xlfn.` que o Excel exige; sem ele o Excel mostrava `#NOME?`.
+- **.xls:** lê links (externos, internos, e-mail, com dica) e imagens PNG/JPEG com a posição entre células. Gráficos do `.xls` ainda não.
 - **Duplicar aba** (menu da aba): fórmulas, gráficos e tabelas da cópia ficam independentes da original.
 - **Foco na grade** depois de escolher uma aba (Ctrl+Z e as setas funcionam logo em seguida).
 - **Mover abas** arrastando ou pelo menu da aba; desfazível.

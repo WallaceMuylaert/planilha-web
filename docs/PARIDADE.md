@@ -18,7 +18,7 @@ Legenda do U2: ✅ feito · 🟡 parcial · ❌ falta. Caixinha: `[x]` quando o 
 | --- | --- | --- | --- | --- |
 | Abrir `.xlsx` / `.xlsm` / `.xltx` | ? | ✅ | completo | [x] |
 | Abrir `.xlsb` | ? | 🟡 | valores, estilos, fórmulas simples, imagens, gráficos e links; falta condicional, validação e tabelas | [ ] |
-| Abrir `.xls` (97–2003) | ? | 🟡 | valores, fórmulas simples, estilos; faltam links, imagens e gráficos | [ ] |
+| Abrir `.xls` (97–2003) | ? | 🟡 | valores, fórmulas simples, nomes, estilos, links e imagens PNG/JPEG (só com arquivos montados por nós); faltam gráficos, condicional, validação | [ ] |
 | Abrir `.xls` do Excel 95 | ? | ❌ | mensagem pede para salvar como `.xlsx` | [ ] |
 | Abrir `.ods` | ? | ✅ | valores, fórmulas, estilos, mesclagens | [x] |
 | Abrir `.csv` / `.tsv` / `.txt` | ? | ✅ | separador e codificação descobertos | [x] |
