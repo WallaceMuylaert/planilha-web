@@ -36,11 +36,11 @@
   ],
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/WallaceMuylaert/planilha-web.git"
+    "url": "git+https://github.com/WallaceMuylaert/u2-sheet.git"
   },
-  "homepage": "https://wallacemuylaert.github.io/planilha-web/",
+  "homepage": "https://wallacemuylaert.github.io/u2-sheet/",
   "bugs": {
-    "url": "https://github.com/WallaceMuylaert/planilha-web/issues"
+    "url": "https://github.com/WallaceMuylaert/u2-sheet/issues"
   },
   "sideEffects": false,
   "exports": {

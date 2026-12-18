@@ -3,7 +3,7 @@
 **U2** (pacote `u2-sheet`): visualizador e editor de planilhas no navegador, em TypeScript, desenhado em canvas e com a cara do Excel.
 Sem instalar programa, sem servidor: o arquivo é lido e desenhado na própria página. Código aberto (MIT).
 
-**Playground:** https://wallacemuylaert.github.io/planilha-web/ (abre com um exemplo; arraste um arquivo de planilha para a página para ver o seu).
+**Playground:** https://wallacemuylaert.github.io/u2-sheet/ (abre com um exemplo; arraste um arquivo de planilha para a página para ver o seu).
 
 ![Planilha aberta no visualizador](docs/tela.png)
 
@@ -185,11 +185,11 @@ Funções soltas (rodam sem tela): `lerArquivo`, `lerXlsx`, `escreverXlsx`, `ler
 ```bash
 npm install
 npm run dev        # playground local
-npm test           # 288 testes de lógica
+npm test           # 295 testes de lógica
 npm run typecheck
 npm run build      # gera ./dist (o que vai para o npm)
 npm run build:demo # gera ./site (o que vai para o GitHub Pages)
-npm run e2e        # 265 verificações no navegador de verdade
+npm run e2e        # 269 verificações no navegador de verdade
 ```
 
 O `e2e` precisa do `npm run dev` ligado e de `PLAYWRIGHT_CHROMIUM=/caminho/do/chrome`. O playground é publicado pelo GitHub Actions a cada push na `main` (`.github/workflows/pages.yml`; em **Settings → Pages → Source: GitHub Actions**).
@@ -197,7 +197,7 @@ O `e2e` precisa do `npm run dev` ligado e de `PLAYWRIGHT_CHROMIUM=/caminho/do/ch
 ## O que ainda não tem
 
 - `.xls` do Excel 95 e arquivos com senha; nos `.xls` e `.xlsb`, as matrizes literais (e nomes definidos cuja definição não é uma referência simples); no `.xls`, os gráficos, as imagens e os links; no `.xlsb`, a formatação condicional, a validação e as tabelas (o `.xlsx` lê tudo isso).
-- Fórmulas de matriz dinâmica (`FILTRAR`, `CLASSIFICAR`…); constantes de matriz só com números, textos, lógicos e erros.
+- Matriz dinâmica só quando a fórmula **começa** com `CLASSIFICAR`, `FILTRAR`, `ÚNICO`, `SEQUÊNCIA` ou `TRANSPOR` (ex.: `=CLASSIFICAR(FILTRAR(...))` espalha; `=TRANSPOR(A1:C3)*2` não). Faltam `CLASSIFICARPOR`, `ESCOLHERCOLS` e afins; constantes de matriz só com números, textos, lógicos e erros.
 - Formas e caixas de texto, sparklines, tabelas dinâmicas, filtros por condição ("maior que…") de outros programas.
 - Editar séries, eixos e cores de um gráfico pela tela.
 - Estilos de célula (os "Bom", "Ruim", "Título" do Excel) e as guias Fórmulas e Revisão.

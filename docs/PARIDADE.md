@@ -77,7 +77,7 @@ Legenda do U2: ✅ feito · 🟡 parcial · ❌ falta. Caixinha: `[x]` quando o 
 | Referências de tabela (`Tabela1[Col]`, `[@Col]`) | ? | ✅ | | [x] |
 | Constantes de matriz `{1,2;3,4}` | ? | ✅ | só números, textos, lógicos e erros | [x] |
 | Nomes definidos | ? | ✅ | caixa de nome, gerenciador (Ctrl+F3), escopo de aba, gravar no `.xlsx`; lê também nos `.xls`/`.xlsb` (só com arquivos montados por nós); renomear pelo gerenciador (atualiza as fórmulas) | [ ] |
-| Matriz dinâmica (`FILTRAR`, `CLASSIFICAR`, `ÚNICO`) | ? | ❌ | | [ ] |
+| Matriz dinâmica (`FILTRAR`, `CLASSIFICAR`, `ÚNICO`, `SEQUÊNCIA`, `TRANSPOR`) | ? | 🟡 | espalha nas células vizinhas, `#SPILL!` se algo atrapalha; só quando a fórmula começa com a função; gravada como fórmula de matriz | [ ] |
 | Fórmulas matriciais (Ctrl+Shift+Enter) | ? | ❌ | | [ ] |
 | Referência circular sem travar | ? | ✅ | vira erro | [x] |
 | Auditoria (precedentes e dependentes) | ? | ❌ | | [ ] |

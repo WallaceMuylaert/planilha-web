@@ -1,5 +1,5 @@
 import { dataDeSerial, serialDeAgora, serialDeData } from "./datas";
-import { chave, type Aba, type Celula, type Planilha, type Tabela } from "./model";
+import { chave, PLANILHAS_COM_DERRAME, type Aba, type Celula, type Planilha, type Tabela } from "./model";
 import { nomesDasColunas } from "./tabela";
 import { esquecerDependencias, formulasAfetadas, type Mudadas } from "./dependencias";
 import { formatarValor, PT_BR, type Regiao } from "./numfmt";
@@ -10,7 +10,7 @@ import { colunaParaIndice, indiceParaColuna } from "./xlsx";
 export class ErroF {
   constructor(readonly codigo: string) {}
 }
-export const E = { NA: new ErroF("#N/A"), VALUE: new ErroF("#VALUE!"), REF: new ErroF("#REF!"), DIV0: new ErroF("#DIV/0!"), NAME: new ErroF("#NAME?"), NUM: new ErroF("#NUM!") };
+export const E = { NA: new ErroF("#N/A"), VALUE: new ErroF("#VALUE!"), REF: new ErroF("#REF!"), DIV0: new ErroF("#DIV/0!"), NAME: new ErroF("#NAME?"), NUM: new ErroF("#NUM!"), SPILL: new ErroF("#SPILL!") };
 export type Escalar = number | string | boolean | null | ErroF;
 export type V = Escalar | Escalar[][];
 
@@ -25,6 +25,7 @@ const PT: Record<string, string> = {
   EXATO: "EXACT", "E.NUM": "ISNUMBER", "E.TEXTO": "ISTEXT", "ECEL.VAZIA": "ISBLANK", EERRO: "ISERROR", "E.NAO.DISP": "ISNA", "NAO.DISP": "NA", HOJE: "TODAY", AGORA: "NOW",
   DATA: "DATE", ANO: "YEAR", MES: "MONTH", DIA: "DAY", "DIA.DA.SEMANA": "WEEKDAY", MED: "MEDIAN", MAIOR: "LARGE", MENOR: "SMALL", SUBSTITUIR: "SUBSTITUTE", LOCALIZAR: "SEARCH",
   PROCURAR: "FIND", MUDAR: "REPLACE", INT: "INT", MOD: "MOD", ABS: "ABS", PI: "PI", REPT: "REPT", UNIRTEXTO: "TEXTJOIN", TETO: "CEILING", ASSOALHO: "FLOOR", TRUNCAR: "TRUNC",
+  CLASSIFICAR: "SORT", FILTRAR: "FILTER", "ÚNICO": "UNIQUE", UNICO: "UNIQUE", "SEQUÊNCIA": "SEQUENCE", SEQUENCIA: "SEQUENCE", TRANSPOR: "TRANSPOSE",
   SINAL: "SIGN", LN: "LN", LOG: "LOG", LOG10: "LOG10", EXP: "EXP", ORDEM: "RANK", MULT: "PRODUCT",
   "MÉDIASES": "AVERAGEIFS", "MÁXIMOSES": "MAXIFS", "MÍNIMOSES": "MINIFS", "SENÃODISP": "IFNA", "PARÂMETRO": "SWITCH", OUEXCL: "XOR",
   DATAM: "EDATE", "FIMMÊS": "EOMONTH", DATADIF: "DATEDIF", DIAS: "DAYS", DIATRABALHOTOTAL: "NETWORKDAYS", DIATRABALHO: "WORKDAY",
@@ -1318,6 +1319,86 @@ const FUNCOES: Record<string, Fn> = {
     const i = procurar(primeiro(alvo ?? null), achatar(lista ?? null), Math.sign(t));
     return i < 0 ? E.NA : i + 1;
   }),
+  TRANSPOSE: forte(([x]) => {
+    const m = matriz(x ?? null);
+    return (m[0] ?? []).map((_, c) => m.map((linha) => linha[c] ?? null));
+  }),
+  SEQUENCE: forte(([nl, nc, ini, passo]) => {
+    const n = [nl === undefined ? 1 : paraNumero(nl), nc === undefined ? 1 : paraNumero(nc), ini === undefined ? 1 : paraNumero(ini), passo === undefined ? 1 : paraNumero(passo)];
+    for (const x of n) if (ehErro(x)) return x;
+    const [L, C, I, P] = n.map(Number) as [number, number, number, number];
+    const filas = Math.trunc(L);
+    const cols = Math.trunc(C);
+    if (filas < 1 || cols < 1) return E.VALUE;
+    if (filas * cols > 1_000_000) return E.NUM;
+    return Array.from({ length: filas }, (_, i) => Array.from({ length: cols }, (_, j) => I + (i * cols + j) * P));
+  }),
+  UNIQUE: forte(([x, porCol, unica]) => {
+    if (ehErro(x)) return x;
+    let m = matriz(x ?? null);
+    const colunas = porCol !== undefined && paraBool(porCol) === true;
+    const exatamente = unica !== undefined && paraBool(unica) === true;
+    if (colunas) m = (m[0] ?? []).map((_, c) => m.map((linha) => linha[c] ?? null));
+    const chaveDe = (linha: Escalar[]): string => JSON.stringify(linha.map((v) => (typeof v === "string" ? v.toLowerCase() : v instanceof ErroF ? v.codigo : v)));
+    const contagem = new Map<string, number>();
+    for (const linha of m) contagem.set(chaveDe(linha), (contagem.get(chaveDe(linha)) ?? 0) + 1);
+    const vistos = new Set<string>();
+    const fora: Escalar[][] = [];
+    for (const linha of m) {
+      const k = chaveDe(linha);
+      if (exatamente ? contagem.get(k) !== 1 : vistos.has(k)) continue;
+      vistos.add(k);
+      fora.push(linha);
+    }
+    if (!fora.length) return E.NA; // o Excel devolve #CALC!; aqui, #N/D
+    return colunas ? (fora[0] ?? []).map((_, c) => fora.map((linha) => linha[c] ?? null)) : fora;
+  }),
+  SORT: forte(([x, indice, ordem, porCol]) => {
+    if (ehErro(x)) return x;
+    let m = matriz(x ?? null);
+    const colunas = porCol !== undefined && paraBool(porCol) === true;
+    const k = indice === undefined ? 1 : paraNumero(indice);
+    const o = ordem === undefined ? 1 : paraNumero(ordem);
+    if (ehErro(k)) return k;
+    if (ehErro(o)) return o;
+    if (o !== 1 && o !== -1) return E.VALUE;
+    if (colunas) m = (m[0] ?? []).map((_, c) => m.map((linha) => linha[c] ?? null));
+    if (!Number.isInteger(k) || k < 1 || k > (m[0]?.length ?? 0)) return E.VALUE;
+    // erros vão para o fim; vazios depois dos valores
+    const peso = (v: Escalar): number => (v instanceof ErroF ? 3 : v === null ? 2 : 0);
+    const fora = m
+      .map((linha, i) => ({ linha, i }))
+      .sort((a, b) => {
+        const va = a.linha[k - 1] ?? null;
+        const vb = b.linha[k - 1] ?? null;
+        const pa = peso(va);
+        const pb = peso(vb);
+        if (pa || pb) return pa - pb || a.i - b.i;
+        return o * comparar(va, vb) || a.i - b.i;
+      })
+      .map((x) => x.linha);
+    return colunas ? (fora[0] ?? []).map((_, c) => fora.map((linha) => linha[c] ?? null)) : fora;
+  }),
+  FILTER: forte(([x, inclui, vazio]) => {
+    if (ehErro(x)) return x;
+    if (ehErro(inclui)) return inclui;
+    const m = matriz(x ?? null);
+    const t = matriz(inclui ?? null);
+    const porLinha = t.length === m.length && (t[0]?.length ?? 0) === 1;
+    const porColuna = !porLinha && t.length === 1 && (t[0]?.length ?? 0) === (m[0]?.length ?? 0);
+    if (!porLinha && !porColuna) return E.VALUE;
+    const marcas = porLinha ? t.map((r) => r[0] ?? null) : (t[0] ?? []);
+    const ok: boolean[] = [];
+    for (const v of marcas) {
+      if (v instanceof ErroF) return v;
+      const n = typeof v === "string" ? E.VALUE : paraNumero(v ?? 0);
+      if (ehErro(n)) return n;
+      ok.push(n !== 0);
+    }
+    const fora = porLinha ? m.filter((_, i) => ok[i]) : m.map((linha) => linha.filter((_, j) => ok[j]));
+    if (!fora.length || !(fora[0]?.length)) return vazio === undefined ? E.NA : vazio;
+    return fora;
+  }),
   INDEX: forte(([tab, l, k]) => {
     const m = matriz(tab ?? null);
     let li = l === undefined ? 0 : paraNumero(l);
@@ -1793,9 +1874,104 @@ function arvoreDe(formula: string): Nodo {
   return n;
 }
 
+/** Funções cujo resultado, se for uma matriz, se espalha pelas células vizinhas (derrame). */
+const RAIZ_DERRAMA = new Set(["SORT", "FILTER", "UNIQUE", "SEQUENCE", "TRANSPOSE"]);
+const raizDerrama = (formula: string): boolean => {
+  try {
+    const n = arvoreDe(formula);
+    return n.t === "fn" && RAIZ_DERRAMA.has(n.nome);
+  } catch {
+    return false;
+  }
+};
+
+/** Tira o derrame antigo da origem (só as células marcadas como dela) e devolve as vazias para o estado de antes. */
+function limparDerrame(aba: Aba, l0: number, c0: number, cel: Celula): void {
+  const d = cel.derrame;
+  delete cel.derrame;
+  if (!d) return;
+  for (let l = l0; l < l0 + d.filas; l++) {
+    for (let c = c0; c < c0 + d.cols; c++) {
+      if (l === l0 && c === c0) continue;
+      const k = chave(l, c);
+      const x = aba.celulas.get(k);
+      if (!x || x.deOrigem?.l !== l0 || x.deOrigem?.c !== c0) continue;
+      if (x.estilo === 0) aba.celulas.delete(k);
+      else {
+        x.valor = null;
+        x.texto = "";
+        delete x.erro;
+        delete x.deOrigem;
+      }
+    }
+  }
+}
+
+/** Espalha a matriz a partir da origem. Devolve o valor da origem (ou #SPILL! se algo ocupa o caminho). */
+function derramar(p: Planilha, aba: Aba, l0: number, c0: number, cel: Celula, m: Escalar[][], regiao: Regiao): Escalar {
+  limparDerrame(aba, l0, c0, cel);
+  const filas = m.length;
+  const cols = m[0]?.length ?? 0;
+  if (filas * cols <= 1) return m[0]?.[0] ?? null;
+  if (l0 + filas - 1 > LIM_L || c0 + cols - 1 > LIM_C) return E.SPILL;
+  for (let l = l0; l < l0 + filas; l++) {
+    for (let c = c0; c < c0 + cols; c++) {
+      if (l === l0 && c === c0) continue;
+      const x = aba.celulas.get(chave(l, c));
+      if (x && (x.formula !== undefined || x.valor !== null)) return E.SPILL;
+    }
+  }
+  for (let l = 0; l < filas; l++) {
+    for (let c = 0; c < cols; c++) {
+      if (l === 0 && c === 0) continue;
+      const k = chave(l0 + l, c0 + c);
+      const x: Celula = aba.celulas.get(k) ?? { valor: null, texto: "", estilo: 0 };
+      const v = m[l]?.[c] ?? null;
+      if (ehErro(v)) {
+        x.valor = v.codigo;
+        x.texto = v.codigo;
+        x.erro = true;
+      } else {
+        x.valor = v;
+        x.texto = formatarValor(v, p.estilos[x.estilo]?.formato ?? "General", regiao);
+        delete x.erro;
+      }
+      x.deOrigem = { l: l0, c: c0 };
+      aba.celulas.set(k, x);
+    }
+  }
+  cel.derrame = { filas, cols };
+  PLANILHAS_COM_DERRAME.add(p);
+  return m[0]![0] ?? null;
+}
+
+/** Células marcadas como derramadas cuja origem sumiu (apagada, desfeita) ou não as alcança mais: viram vazias. */
+function varrerOrfas(aba: Aba): void {
+  for (const [k, x] of aba.celulas) {
+    const o = x.deOrigem;
+    if (!o) continue;
+    const i = k.indexOf(",");
+    const l = +k.slice(0, i);
+    const c = +k.slice(i + 1);
+    const origem = aba.celulas.get(chave(o.l, o.c));
+    const d = origem?.derrame;
+    if (origem && origem.formula !== undefined && d && l >= o.l && l < o.l + d.filas && c >= o.c && c < o.c + d.cols) continue;
+    if (x.estilo === 0) aba.celulas.delete(k);
+    else {
+      x.valor = null;
+      x.texto = "";
+      delete x.erro;
+      delete x.deOrigem;
+    }
+  }
+}
+
 export function recalcular(p: Planilha, o: OpcoesRecalculo = {}): number {
   const regiao = o.regiao ?? PT_BR;
-  const afetadas = o.mudadas && !o.somenteSemValor ? formulasAfetadas(p, o.mudadas, arvoreDe) : null;
+  const tinhaDerrame = PLANILHAS_COM_DERRAME.has(p);
+  if (tinhaDerrame && !o.somenteSemValor) for (const aba of p.abas) varrerOrfas(aba);
+  // com derrame, a ordem e as vizinhas importam: recalcula tudo
+  const afetadas = o.mudadas && !o.somenteSemValor && !tinhaDerrame ? formulasAfetadas(p, o.mudadas, arvoreDe) : null;
   if (!afetadas) esquecerDependencias(p);
   const sujas = afetadas ? new Set(afetadas.map((e) => e.cel)) : null;
   const feito = new Map<Celula, Escalar>();
@@ -1813,7 +1989,11 @@ export function recalcular(p: Planilha, o: OpcoesRecalculo = {}): number {
       let v: Escalar;
       try {
         const r = avaliar(arvoreDe(cel.formula), ai === ctx.aba && !cel.formula.includes("[") ? ctx : { ...ctx, aba: ai, l, c });
-        v = primeiro(r);
+        if (ehMatriz(r) && aba && (cel.derrame || raizDerrama(cel.formula))) v = derramar(p, aba, l, c, cel, r, regiao);
+        else {
+          if (cel.derrame && aba && raizDerrama(cel.formula)) limparDerrame(aba, l, c, cel);
+          v = primeiro(r);
+        }
       } catch (e) {
         v = e instanceof NaoSuportada ? valorDaCelula(cel) : E.NAME;
       }
@@ -1848,15 +2028,21 @@ export function recalcular(p: Planilha, o: OpcoesRecalculo = {}): number {
   if (afetadas) {
     for (const e of afetadas) atualizar(e.ai, e.l, e.c, e.cel);
   } else {
-    p.abas.forEach((aba, ai) => {
-      for (const [k, cel] of aba.celulas) {
-        if (cel.formula === undefined) continue;
-        if (o.somenteSemValor && cel.valor !== null) continue;
-        const virgula = k.indexOf(",");
-        atualizar(ai, +k.slice(0, virgula), +k.slice(virgula + 1), cel);
-      }
-    });
+    // as que derramam primeiro: as outras fórmulas já enxergam as células preenchidas
+    for (const fase of [0, 1]) {
+      p.abas.forEach((aba, ai) => {
+        for (const [k, cel] of [...aba.celulas]) {
+          if (cel.formula === undefined) continue;
+          if ((cel.derrame !== undefined || raizDerrama(cel.formula)) !== (fase === 0)) continue;
+          if (o.somenteSemValor && cel.valor !== null) continue;
+          const virgula = k.indexOf(",");
+          atualizar(ai, +k.slice(0, virgula), +k.slice(virgula + 1), cel);
+        }
+      });
+    }
   }
+  // o primeiro derrame da pasta: as vizinhas já calculadas podem ter lido antes de ele chegar
+  if (afetadas && !tinhaDerrame && PLANILHAS_COM_DERRAME.has(p)) return mudou + recalcular(p, { ...o, mudadas: undefined });
   return mudou;
 }
 

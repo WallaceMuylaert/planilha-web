@@ -37,6 +37,34 @@ export interface Celula {
   erro?: boolean;
   /** Fórmula como está no arquivo, sem o "=" (guardada para não se perder ao salvar). */
   formula?: string;
+  /** Só na célula de origem de um resultado que se espalha (`=CLASSIFICAR(...)`): quantas linhas e colunas ele ocupa. */
+  derrame?: { filas: number; cols: number };
+  /** Só nas células preenchidas por um derrame: a origem. Não é dado do usuário; some e volta a cada cálculo. */
+  deOrigem?: { l: number; c: number };
+}
+
+/** Planilhas que têm resultados derramados: nelas todo recálculo é completo (a ordem e as células vizinhas importam). */
+export const PLANILHAS_COM_DERRAME = new WeakSet<object>();
+
+/** Depois de ler um arquivo: marca as células cobertas por fórmulas de matriz (`t="array" ref=...`) como derramadas. */
+export function marcarDerrames(p: { abas: Aba[] }): void {
+  for (const aba of p.abas) {
+    for (const [k, cel] of aba.celulas) {
+      const d = cel.derrame;
+      if (!d) continue;
+      const i = k.indexOf(",");
+      const l0 = +k.slice(0, i);
+      const c0 = +k.slice(i + 1);
+      PLANILHAS_COM_DERRAME.add(p);
+      for (let l = l0; l < l0 + d.filas; l++) {
+        for (let c = c0; c < c0 + d.cols; c++) {
+          if (l === l0 && c === c0) continue;
+          const x = aba.celulas.get(`${l},${c}`);
+          if (x && x.formula === undefined) x.deOrigem = { l: l0, c: c0 };
+        }
+      }
+    }
+  }
 }
 
 export interface Intervalo {

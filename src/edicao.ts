@@ -734,7 +734,10 @@ export function copiarCelulas(aba: Aba, i: Intervalo): CopiaInterna {
     const linha: Array<Celula | undefined> = [];
     for (let c = i.c1; c <= i.c2; c++) {
       const x = aba.celulas.get(chave(l, c));
-      linha.push(x ? { ...x } : undefined);
+      if (x) {
+        const { derrame: _d, deOrigem: _o, ...resto } = x; // o derrame é da origem, não de quem copia
+        linha.push(resto);
+      } else linha.push(undefined);
     }
     celulas.push(linha);
   }

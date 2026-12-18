@@ -101,7 +101,11 @@ function xmlAba(aba: Aba, compartilhadas: Map<string, number>, lista: string[], 
     const cels = porLinha.get(l)!.sort((a, b) => a[0] - b[0]).map(([c, cel]) => {
       const ref = `${indiceParaColuna(c)}${l + 1}`;
       const s = cel.estilo ? ` s="${cel.estilo}"` : "";
-      const f = cel.formula !== undefined ? `<f>${escaparXml(cel.formula)}</f>` : "";
+      const f = cel.formula !== undefined
+        ? cel.derrame
+          ? `<f t="array" ref="${ref}:${indiceParaColuna(c + cel.derrame.cols - 1)}${l + cel.derrame.filas}">${escaparXml(cel.formula)}</f>`
+          : `<f>${escaparXml(cel.formula)}</f>`
+        : "";
       const v = cel.valor;
       if (cel.erro) return `<c r="${ref}"${s} t="e">${f}<v>${escaparXml(String(v ?? "#VALUE!"))}</v></c>`;
       if (typeof v === "number") return `<c r="${ref}"${s}>${f}<v>${Number.isFinite(v) ? String(v) : "0"}</v></c>`;

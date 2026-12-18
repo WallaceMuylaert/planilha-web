@@ -1149,6 +1149,20 @@ console.log("Gerenciador de nomes");
   await p.close();
 }
 
+console.log("Matrizes dinâmicas");
+{
+  const p = await abrir();
+  await p.evaluate(() => { [30, 10, 20].forEach((n, i) => window.__v.definirCelula(30 + i, 14, String(n))); window.__v.definirCelula(30, 16, "=CLASSIFICAR(O31:O33)"); });
+  ok((await celula(p, 30, 16))?.valor === 10 && (await celula(p, 32, 16))?.valor === 30, "CLASSIFICAR espalha o resultado nas células de baixo");
+  await p.evaluate(() => window.__v.definirCelula(30, 17, "=SOMA(Q31:Q33)"));
+  ok((await celula(p, 30, 17))?.valor === 60, "outra fórmula soma as células derramadas");
+  await p.evaluate(() => window.__v.definirCelula(31, 16, "x"));
+  ok((await celula(p, 30, 16))?.texto === "#SPILL!", "uma célula no caminho dá #SPILL!");
+  await p.keyboard.press("Control+z");
+  ok(p.erros.length === 0, `sem erros no console ${p.erros.join(" | ")}`);
+  await p.close();
+}
+
 console.log("Cabeçalho e rodapé de impressão");
 {
   const p = await abrir();
