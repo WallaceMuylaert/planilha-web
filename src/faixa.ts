@@ -1,3 +1,4 @@
+import { ESTILOS_PRONTOS } from "./estilosPadrao";
 import { ESTILOS_DE_TABELA } from "./tabela";
 import { v } from "./tema";
 import { FONTES_GRATUITAS } from "./fontes";
@@ -32,6 +33,8 @@ export interface AcoesEdicao {
   orientar(graus: number): void;
   quebra(): void;
   formato(codigo: string): void;
+  /** Aplica um estilo de célula pronto ("Bom", "Ruim", "Título 1"…) à seleção. */
+  estiloPronto(nome: string): void;
   casas(delta: 1 | -1): void;
   mesclar(): void;
   bordas(tipo: "todas" | "contorno" | "nenhuma"): void;
@@ -491,7 +494,19 @@ export function criarFaixa(a: AcoesFaixa): Faixa {
 
     const mInserir = g(botao("Inserir", "Inserir linhas ou colunas", (e) => menu(e.currentTarget as HTMLElement, [["Inserir linha acima", () => ed.estrutura("inserirLinha")], ["Inserir coluna à esquerda", () => ed.estrutura("inserirColuna")]]), { icone: "maisLinha", rotulo: "Inserir", seta: true }));
     const mExcluir = g(botao("Excluir", "Excluir linhas ou colunas", (e) => menu(e.currentTarget as HTMLElement, [["Excluir linhas", () => ed.estrutura("excluirLinha")], ["Excluir colunas", () => ed.estrutura("excluirColuna")]]), { icone: "menosLinha", rotulo: "Excluir", seta: true }));
-    const mFormato = g(botao("Formatar", "Tamanho, ocultar e reexibir", (e) => menu(e.currentTarget as HTMLElement, [["Ajustar largura das colunas", a.ajustarColunas], ["Ajustar altura das linhas", a.ajustarLinhas], "-", ["Ocultar linhas", () => ed.ocultar("linhas", true)], ["Reexibir linhas", () => ed.ocultar("linhas", false)], ["Ocultar colunas", () => ed.ocultar("colunas", true)], ["Reexibir colunas", () => ed.ocultar("colunas", false)]]), { icone: "larguras", rotulo: "Formatar", seta: true }));
+    const galeria = (ancora: HTMLElement): void => {
+      const itens: ItemMenu[] = [];
+      let grupoAtual = "";
+      for (const x of ESTILOS_PRONTOS) {
+        if (x.grupo !== grupoAtual) {
+          if (grupoAtual) itens.push("-");
+          grupoAtual = x.grupo;
+        }
+        itens.push([x.nome, () => ed.estiloPronto(x.nome)]);
+      }
+      menu(ancora, itens);
+    };
+    const mFormato = g(botao("Formatar", "Tamanho, ocultar, reexibir e estilos de célula", (e) => { const ancora = e.currentTarget as HTMLElement; menu(ancora, [["Estilos de célula…", () => galeria(ancora)], "-", ["Ajustar largura das colunas", a.ajustarColunas], ["Ajustar altura das linhas", a.ajustarLinhas], "-", ["Ocultar linhas", () => ed.ocultar("linhas", true)], ["Reexibir linhas", () => ed.ocultar("linhas", false)], ["Ocultar colunas", () => ed.ocultar("colunas", true)], ["Reexibir colunas", () => ed.ocultar("colunas", false)]]); }, { icone: "larguras", rotulo: "Formatar", seta: true }));
 
     const soma = g(botao("Soma automática", "Soma automática (Σ)", depois(ed.autoSoma), { texto: "Σ", seta: false }));
     soma.style.fontSize = "16px";

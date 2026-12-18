@@ -185,11 +185,11 @@ Funções soltas (rodam sem tela): `lerArquivo`, `lerXlsx`, `escreverXlsx`, `ler
 ```bash
 npm install
 npm run dev        # playground local
-npm test           # 295 testes de lógica
+npm test           # 301 testes de lógica
 npm run typecheck
 npm run build      # gera ./dist (o que vai para o npm)
 npm run build:demo # gera ./site (o que vai para o GitHub Pages)
-npm run e2e        # 269 verificações no navegador de verdade
+npm run e2e        # 272 verificações no navegador de verdade
 ```
 
 O `e2e` precisa do `npm run dev` ligado e de `PLAYWRIGHT_CHROMIUM=/caminho/do/chrome`. O playground é publicado pelo GitHub Actions a cada push na `main` (`.github/workflows/pages.yml`; em **Settings → Pages → Source: GitHub Actions**).
@@ -200,7 +200,7 @@ O `e2e` precisa do `npm run dev` ligado e de `PLAYWRIGHT_CHROMIUM=/caminho/do/ch
 - Matriz dinâmica só quando a fórmula **começa** com `CLASSIFICAR`, `FILTRAR`, `ÚNICO`, `SEQUÊNCIA` ou `TRANSPOR` (ex.: `=CLASSIFICAR(FILTRAR(...))` espalha; `=TRANSPOR(A1:C3)*2` não). Faltam `CLASSIFICARPOR`, `ESCOLHERCOLS` e afins; constantes de matriz só com números, textos, lógicos e erros.
 - Formas e caixas de texto, sparklines, tabelas dinâmicas, filtros por condição ("maior que…") de outros programas.
 - Editar séries, eixos e cores de um gráfico pela tela.
-- Estilos de célula (os "Bom", "Ruim", "Título" do Excel) e as guias Fórmulas e Revisão.
+- Estilos de célula com **nome** gravado no arquivo (os prontos "Bom", "Ruim", "Título" existem, mas aplicam só o formato) e as guias Fórmulas e Revisão.
 - Notas em conversa (comentários encadeados): o texto é lido, mas gravado como nota simples.
 - Em Linux sem a Calibri, é usada a Carlito (de mesma medida), se houver acesso ao Google Fonts.
 

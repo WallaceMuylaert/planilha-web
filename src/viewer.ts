@@ -1,4 +1,5 @@
 import { chave, type Aba, type Celula, type Estilo, type Flutuante, type Grafico, type Imagem, type RegraCondicional, type Intervalo, type Validacao, type Tabela, type EstiloCondicional, type Comentario, type Link, type TipoGrafico, type Planilha } from "./model";
+import { ajusteDoEstiloPronto } from "./estilosPadrao";
 import { interpretar, mudancasOrdenarPor, type NivelOrdem, mudancaRemover, mudancasAutoSoma, mudancasLimparFormato, Historico, alternarEstilo, celulasDoIntervalo, comandoCelulas, desmesclar, estiloDerivado, excluirColunas, excluirLinhas, inserirColunas, inserirLinhas, mesclar, mudancaEstilo, mudancaLimpar, mudancaTexto, mudancasBordas, mudancasOrdenar, mudancasPreencher, mudancasColar, copiarCelulas, type CopiaInterna, type ModoDeColar, ocultarReexibir, type AjusteEstilo, type Comando, type Mudanca } from "./edicao";
 import { escreverXlsx } from "./escrever";
 import { formulaDeTela, formulaParaTela, recalcular } from "./formulas";
@@ -2420,6 +2421,10 @@ export class VisualizadorPlanilha {
         if (graus) this.#crescerLinhasParaTextoInclinado();
       },
       formato: (cod) => this.#formatar({ formato: cod }),
+      estiloPronto: (nome) => {
+        const a = ajusteDoEstiloPronto(nome);
+        if (a) this.#formatar(a);
+      },
       mesclar: () => this.#mesclarOuDesfazer(),
       bordas: (t) => {
         const aba = this.#aba;

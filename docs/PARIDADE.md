@@ -63,7 +63,7 @@ Legenda do U2: ✅ feito · 🟡 parcial · ❌ falta. Caixinha: `[x]` quando o 
 | Bordas | ? | ✅ | | [x] |
 | Formato do número (moeda, %, data, hora) | ? | ✅ | | [x] |
 | Formatação condicional (regras, escalas, barras, ícones) | ? | ✅ | | [x] |
-| Estilos de célula ("Bom", "Ruim", "Título") | ? | ❌ | | [ ] |
+| Estilos de célula ("Bom", "Ruim", "Título") | ? | 🟡 | 18 prontos em Formatar → Estilos de célula…; aplicam o formato direto, sem gravar o nome do estilo no arquivo nem criar estilos próprios | [ ] |
 | Temas de cor do documento | ? | 🟡 | lê o tema do arquivo; não troca | [ ] |
 | Tema claro e escuro da tela | ? | ✅ | `claro`, `escuro`, `auto` | [x] |
 

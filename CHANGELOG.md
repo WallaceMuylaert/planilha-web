@@ -16,6 +16,7 @@ Segue [Versionamento Semântico](https://semver.org/lang/pt-BR/). Enquanto a ver
 - **Cabeçalho e rodapé de impressão** (guia Layout): esquerda, centro e direita, com número da página, total, data, aba e arquivo, e opção de primeira página e páginas pares diferentes; lidos e gravados no `.xlsx`.
 - **Nomes definidos:** `=SOMA(Vendas)`; criados pela caixa de nome ou pelo **gerenciador de nomes** (Ctrl+F3: lista, cria, renomeia atualizando as fórmulas, troca a referência e exclui), globais ou de uma aba, lidos e gravados no `.xlsx`, acompanham inserir/excluir e renomear aba; também lidos do `.xls` e do `.xlsb`.
 - **Matrizes dinâmicas:** `CLASSIFICAR`, `FILTRAR`, `ÚNICO`, `SEQUÊNCIA` e `TRANSPOR` espalham o resultado nas células de baixo e da direita; `#SPILL!` quando uma célula ocupada atrapalha; gravadas no `.xlsx` como fórmula de matriz e lidas de volta.
+- **Estilos de célula** (Início → Formatar → Estilos de célula…): Bom, Ruim, Neutro, Entrada, Saída, Cálculo, Nota, Títulos, Total, Moeda e outros, desfazíveis; aplicam o formato direto na seleção (não criam estilo com nome no arquivo).
 - **Duplicar aba** (menu da aba): fórmulas, gráficos e tabelas da cópia ficam independentes da original.
 - **Foco na grade** depois de escolher uma aba (Ctrl+Z e as setas funcionam logo em seguida).
 - **Mover abas** arrastando ou pelo menu da aba; desfazível.

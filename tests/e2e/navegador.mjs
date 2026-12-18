@@ -1163,6 +1163,22 @@ console.log("Matrizes dinâmicas");
   await p.close();
 }
 
+console.log("Estilos de célula");
+{
+  const p = await abrir();
+  await p.evaluate(() => window.__v.definirCelula(22, 4, "ok"));
+  await clicar(p, 22, 4);
+  await p.getByRole("button", { name: "Formatar", exact: true }).click();
+  await p.getByRole("button", { name: "Estilos de célula…" }).click();
+  await p.getByRole("button", { name: "Bom", exact: true }).click();
+  const e = await celula(p, 22, 4);
+  ok(e?.estilo?.fundo?.toUpperCase() === "#C6EFCE" && e?.estilo?.cor?.toUpperCase() === "#006100", "o estilo Bom pinta a célula");
+  await p.keyboard.press("Control+z");
+  ok(((await celula(p, 22, 4))?.estilo?.fundo ?? null) === null, "Ctrl+Z desfaz o estilo");
+  ok(p.erros.length === 0, `sem erros no console ${p.erros.join(" | ")}`);
+  await p.close();
+}
+
 console.log("Cabeçalho e rodapé de impressão");
 {
   const p = await abrir();
