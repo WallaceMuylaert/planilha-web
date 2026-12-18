@@ -73,6 +73,7 @@ Ao tirar da tela, chame `v.destruir()`. Para só ler os dados, sem tela: `lerArq
 - **Abas:** `+` cria; duplo clique renomeia; **arrastar muda a aba de lugar** (ou botão direito → mover para a esquerda/direita; Ctrl+Z desfaz); botão direito também **duplica**, renomeia, oculta, reexibe e exclui. As fórmulas acompanham o nome novo.
 - **Alça de preenchimento:** arraste o quadradinho da seleção para continuar números, datas, "Item 1", dias e meses, ou copiar fórmulas; duplo clique preenche até o fim dos dados vizinhos. Ctrl+D e Ctrl+R repetem para baixo e para a direita.
 - **Localizar e substituir:** Ctrl+F e Ctrl+H.
+- **Agrupar linhas e colunas** (guia Dados): selecione e use Agrupar; o quadradinho **−/+** no cabeçalho, logo depois do grupo, recolhe e expande; **Nível** mostra só até um nível. Até 7 níveis, lido e gravado no `.xlsx`; o resumo fica sempre depois do grupo (padrão do Excel).
 - **Filtro** (Ctrl+Shift+L) e **classificação** de A a Z, de Z a A ou **personalizada** (até 3 critérios). Notas e links acompanham a linha ao classificar.
 - **Salvar:** `salvar()` baixa um `.xlsx` (ou chama `aoSalvar(bytes, nome)`); `exportar()` devolve os bytes. O arquivo gravado abre no Excel e no LibreOffice (conferido com openpyxl).
 
@@ -185,11 +186,11 @@ Funções soltas (rodam sem tela): `lerArquivo`, `lerXlsx`, `escreverXlsx`, `ler
 ```bash
 npm install
 npm run dev        # playground local
-npm test           # 326 testes de lógica
+npm test           # 334 testes de lógica
 npm run typecheck
 npm run build      # gera ./dist (o que vai para o npm)
 npm run build:demo # gera ./site (o que vai para o GitHub Pages)
-npm run e2e        # 279 verificações no navegador de verdade
+npm run e2e        # 286 verificações no navegador de verdade
 ```
 
 O `e2e` precisa do `npm run dev` ligado e de `PLAYWRIGHT_CHROMIUM=/caminho/do/chrome`. O playground é publicado pelo GitHub Actions a cada push na `main` (`.github/workflows/pages.yml`; em **Settings → Pages → Source: GitHub Actions**).

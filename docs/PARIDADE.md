@@ -106,7 +106,7 @@ Legenda do U2: ✅ feito · 🟡 parcial · ❌ falta. Caixinha: `[x]` quando o 
 | Tabela dinâmica | sim | ❌ | | [ ] |
 | Remover duplicados | não citado | ❌ | | [ ] |
 | Texto para colunas | não citado | ❌ | | [ ] |
-| Agrupar linhas e colunas (estrutura de tópicos) | sim (tópicos e subtotais) | ❌ | | [ ] |
+| Agrupar linhas e colunas (estrutura de tópicos) | sim (tópicos e subtotais) | ✅ | guia Dados → Agrupar/Desagrupar/Nível; quadradinho + e − no resumo; até 7 níveis; lido e gravado no `.xlsx`; o resumo fica sempre depois do grupo; `.xls`, `.xlsb` e `.ods` ainda não leem os níveis | [x] |
 
 ## Objetos
 

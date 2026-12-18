@@ -1,5 +1,6 @@
 import { chave, type Aba, type Celula, type Estilo, type Flutuante, type Grafico, type Imagem, type RegraCondicional, type Intervalo, type Validacao, type Tabela, type EstiloCondicional, type Comentario, type Link, type TipoGrafico, type Planilha } from "./model";
 import { ajusteDoEstiloPronto } from "./estilosPadrao";
+import { comandoAgrupar, comandoAlternarGrupo, comandoDesagrupar, comandoMostrarNivel, grupoDoResumo, nivelDe, nivelMaximo, recolhido } from "./grupos";
 import { MARGENS_PRONTAS, PAPEIS, PAPEL_PADRAO, POLEGADA_EM_CM, type Papel } from "./papel";
 import { interpretar, mudancasOrdenarPor, type NivelOrdem, mudancaRemover, mudancasAutoSoma, mudancasLimparFormato, Historico, alternarEstilo, celulasDoIntervalo, comandoCelulas, desmesclar, estiloDerivado, excluirColunas, excluirLinhas, inserirColunas, inserirLinhas, mesclar, mudancaEstilo, mudancaLimpar, mudancaTexto, mudancasBordas, mudancasOrdenar, mudancasPreencher, mudancasColar, copiarCelulas, type CopiaInterna, type ModoDeColar, ocultarReexibir, type AjusteEstilo, type Comando, type Mudanca } from "./edicao";
 import { escreverXlsx } from "./escrever";
@@ -61,6 +62,8 @@ export interface OpcoesVisualizador extends OpcoesLeitura {
 }
 
 const LARG_CAB_PADRAO = 46;
+/** Lado do quadradinho de + e − do resumo de um grupo. */
+const SINAL = 10;
 const ALT_CAB_PADRAO = 24;
 const PX = 96 / 72;
 /** Teto de linhas/colunas desenhadas na rolagem (o navegador limita a altura de uma área rolável). */
@@ -1839,6 +1842,7 @@ export class VisualizadorPlanilha {
         return;
       }
     }
+    if (aba && e.button === 0 && !d && this.#apertarSinalDeGrupo(e, aba)) return;
     if (aba && e.button === 0 && this.#apertarGrafico(e, aba)) return;
     const origem = this.#intervalo;
     if (origem && e.button === 0 && this.#sobAlca(e)) {
@@ -2421,6 +2425,12 @@ export class VisualizadorPlanilha {
         this.#formatar({ rotacao: graus || undefined });
         if (graus) this.#crescerLinhasParaTextoInclinado();
       },
+      grupo: (acao) => {
+        if (typeof acao === "object") this.mostrarNivelDeGrupo(acao.nivel, acao.n);
+        else if (acao.startsWith("agrupar")) this.agrupar(acao === "agruparLinhas" ? "linhas" : "colunas");
+        else this.desagrupar(acao === "desagruparLinhas" ? "linhas" : "colunas");
+      },
+      niveisDeGrupo: () => ({ linhas: this.#aba ? nivelMaximo(this.#aba, "linhas") : 0, colunas: this.#aba ? nivelMaximo(this.#aba, "colunas") : 0 }),
       formato: (cod) => this.#formatar({ formato: cod }),
       estiloPronto: (nome) => {
         const a = ajusteDoEstiloPronto(nome);
@@ -4133,6 +4143,7 @@ export class VisualizadorPlanilha {
       }
       ctx.fillStyle = ativo ? this.#t.selecao : this.#t.cabTexto;
       ctx.fillText(indiceParaColuna(c), cx + cw / 2, this.#ac / 2 + 1);
+      this.#marcaDeGrupo(ctx, aba, "colunas", c, cx, 0, cw, this.#ac);
       this.#linha(ctx, cx + cw, 0, cx + cw, this.#ac);
     }
     // faixa da esquerda (linhas)
@@ -4150,6 +4161,7 @@ export class VisualizadorPlanilha {
       }
       ctx.fillStyle = ativo ? this.#t.selecao : this.#t.cabTexto;
       ctx.fillText(String(l + 1), this.#lc / 2, ly + lh / 2 + 1);
+      this.#marcaDeGrupo(ctx, aba, "linhas", l, 0, ly, this.#lc, lh);
       this.#linha(ctx, 0, ly + lh, this.#lc, ly + lh);
     }
     // canto
@@ -4159,6 +4171,92 @@ export class VisualizadorPlanilha {
     this.#linha(ctx, this.#lc, 0, this.#lc, h);
     ctx.restore();
     void aba;
+  }
+
+  // ---- grupos (estrutura de tópicos)
+
+  /** Barra no canto do cabeçalho de quem está num grupo, e o quadradinho de + ou − no resumo do grupo. */
+  #marcaDeGrupo(ctx: CanvasRenderingContext2D, aba: Aba, eixo: "linhas" | "colunas", k: number, x0: number, y0: number, larg: number, alt: number): void {
+    if (!aba.nivelLinhas && !aba.nivelColunas) return;
+    const linhas = eixo === "linhas";
+    const nivel = nivelDe(aba, eixo, k);
+    if (nivel > 0) {
+      ctx.fillStyle = this.#t.selecao;
+      if (linhas) ctx.fillRect(x0, y0, 2 + Math.min(nivel, 4), alt);
+      else ctx.fillRect(x0, y0, larg, 2 + Math.min(nivel, 4));
+    }
+    if (nivelDe(aba, eixo, k - 1) <= nivel) return;
+    const grupo = grupoDoResumo(aba, eixo, k);
+    if (!grupo) return;
+    const bx = x0 + 3;
+    const by = linhas ? y0 + (alt - SINAL) / 2 : y0 + (alt - SINAL) / 2;
+    ctx.save();
+    ctx.lineWidth = 1;
+    ctx.strokeStyle = this.#t.cabTexto;
+    ctx.fillStyle = this.#t.fundo;
+    ctx.fillRect(bx, by, SINAL, SINAL);
+    ctx.strokeRect(bx + 0.5, by + 0.5, SINAL - 1, SINAL - 1);
+    ctx.beginPath();
+    ctx.moveTo(bx + 2.5, by + SINAL / 2);
+    ctx.lineTo(bx + SINAL - 2.5, by + SINAL / 2);
+    if (recolhido(aba, eixo, grupo)) {
+      ctx.moveTo(bx + SINAL / 2, by + 2.5);
+      ctx.lineTo(bx + SINAL / 2, by + SINAL - 2.5);
+    }
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  /** Clique no quadradinho do resumo: recolhe ou expande o grupo. Devolve true se o clique foi dele. */
+  #apertarSinalDeGrupo(e: PointerEvent, aba: Aba): boolean {
+    if (!this.#opcoes.editavel || (!aba.nivelLinhas && !aba.nivelColunas)) return false;
+    const alvo = this.#alvo(e);
+    if (!alvo || (alvo.zona !== "linha" && alvo.zona !== "coluna")) return false;
+    const r = this.#rolagem.getBoundingClientRect();
+    const px = (e.clientX - r.left) / this.#zoom;
+    const py = (e.clientY - r.top) / this.#zoom;
+    const { x, y } = this.#geo;
+    let cmd: Comando | null = null;
+    if (alvo.zona === "linha") {
+      const fr = aba.congelarLinhas;
+      const topo = this.#ac + y[alvo.l]! - (alvo.l < fr ? 0 : this.#rolagem.scrollTop / this.#zoom);
+      if (px >= 2 && px <= 3 + SINAL + 2 && py >= topo + (y[alvo.l + 1]! - y[alvo.l]! - SINAL) / 2 - 2 && py <= topo + (y[alvo.l + 1]! - y[alvo.l]! + SINAL) / 2 + 2) cmd = comandoAlternarGrupo(aba, "linhas", alvo.l);
+    } else {
+      const fc = aba.congelarColunas;
+      const esq = this.#lc + x[alvo.c]! - (alvo.c < fc ? 0 : this.#rolagem.scrollLeft / this.#zoom);
+      if (px - esq >= 2 && px - esq <= 3 + SINAL + 2 && py >= (this.#ac - SINAL) / 2 - 2 && py <= (this.#ac + SINAL) / 2 + 2) cmd = comandoAlternarGrupo(aba, "colunas", alvo.c);
+    }
+    if (!cmd) return false;
+    e.preventDefault();
+    this.#confirmarEdicao();
+    this.#executar(cmd);
+    return true;
+  }
+
+  /** Agrupa as linhas ou colunas da seleção (cada chamada sobe um nível). */
+  agrupar(eixo: "linhas" | "colunas"): void {
+    const aba = this.#aba;
+    const r = this.#intervaloUtil();
+    if (!this.#opcoes.editavel || !aba || !r) return;
+    this.#cancelarEdicao();
+    this.#executar(comandoAgrupar(aba, eixo, eixo === "linhas" ? r.l1 : r.c1, eixo === "linhas" ? r.l2 : r.c2));
+  }
+
+  /** Tira um nível de agrupamento das linhas ou colunas da seleção. */
+  desagrupar(eixo: "linhas" | "colunas"): void {
+    const aba = this.#aba;
+    const r = this.#intervaloUtil();
+    if (!this.#opcoes.editavel || !aba || !r) return;
+    this.#cancelarEdicao();
+    this.#executar(comandoDesagrupar(aba, eixo, eixo === "linhas" ? r.l1 : r.c1, eixo === "linhas" ? r.l2 : r.c2));
+  }
+
+  /** Mostra só até o nível `n` dos grupos (1 = tudo recolhido). */
+  mostrarNivelDeGrupo(eixo: "linhas" | "colunas", n: number): void {
+    const aba = this.#aba;
+    if (!this.#opcoes.editavel || !aba) return;
+    this.#cancelarEdicao();
+    this.#executar(comandoMostrarNivel(aba, eixo, n));
   }
 
   // ---- gráficos

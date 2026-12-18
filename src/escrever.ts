@@ -1,5 +1,12 @@
 import { strToU8, zipSync } from "fflate";
 import { PAPEIS, PAPEL_PADRAO } from "./papel";
+import { grupoDoResumo, nivelMaximo, recolhido, type Eixo } from "./grupos";
+
+/** O Excel marca com `collapsed` o resumo de um grupo recolhido. */
+function recolhidaAbaixo(aba: Aba, eixo: Eixo, k: number): boolean {
+  const g = grupoDoResumo(aba, eixo, k);
+  return !!g && recolhido(aba, eixo, g);
+}
 import { indiceParaColuna } from "./xlsx";
 import type { Aba, Borda, Estilo, Planilha } from "./model";
 import { FORMATOS_EMBUTIDOS } from "./numfmt";
@@ -96,6 +103,8 @@ function xmlAba(aba: Aba, compartilhadas: Map<string, number>, lista: string[], 
   }
   for (const l of aba.alturasLinhas.keys()) if (!porLinha.has(l)) porLinha.set(l, []);
   for (const l of aba.ocultaLinhas) if (!porLinha.has(l)) porLinha.set(l, []);
+  // o resumo (a linha depois do grupo) também precisa existir: é nela que o Excel guarda `collapsed`
+  for (const l of aba.nivelLinhas?.keys() ?? []) for (const k of [l, l + 1]) if (!porLinha.has(k)) porLinha.set(k, []);
 
   const linhas = [...porLinha.keys()].sort((a, b) => a - b).map((l) => {
     const ht = aba.alturasLinhas.get(l);
@@ -114,14 +123,14 @@ function xmlAba(aba: Aba, compartilhadas: Map<string, number>, lista: string[], 
       if (typeof v === "string" && v !== "") return f ? `<c r="${ref}"${s} t="str">${f}<v>${escaparXml(v)}</v></c>` : `<c r="${ref}"${s} t="s"><v>${sst(v)}</v></c>`;
       return f ? `<c r="${ref}"${s}>${f}</c>` : `<c r="${ref}"${s}/>`;
     });
-    const attrs = `r="${l + 1}"${ht !== undefined ? ` ht="${ht * 0.75}" customHeight="1"` : ""}${aba.ocultaLinhas.has(l) ? ' hidden="1"' : ""}`;
+    const attrs = `r="${l + 1}"${ht !== undefined ? ` ht="${ht * 0.75}" customHeight="1"` : ""}${aba.ocultaLinhas.has(l) ? ' hidden="1"' : ""}${aba.nivelLinhas?.get(l) ? ` outlineLevel="${aba.nivelLinhas.get(l)}"` : ""}${recolhidaAbaixo(aba, "linhas", l) ? ' collapsed="1"' : ""}`;
     return `<row ${attrs}>${cels.join("")}</row>`;
   });
 
-  const colunas = new Set<number>([...aba.largurasColunas.keys(), ...aba.ocultaColunas]);
+  const colunas = new Set<number>([...aba.largurasColunas.keys(), ...aba.ocultaColunas, ...[...(aba.nivelColunas?.keys() ?? [])].flatMap((k) => [k, k + 1])]);
   const cols = [...colunas].sort((a, b) => a - b).map((c) => {
     const w = aba.largurasColunas.get(c);
-    return `<col min="${c + 1}" max="${c + 1}" width="${larguraEmCaracteres(w ?? aba.larguraPadrao)}" customWidth="1"${aba.ocultaColunas.has(c) ? ' hidden="1"' : ""}/>`;
+    return `<col min="${c + 1}" max="${c + 1}" width="${larguraEmCaracteres(w ?? aba.larguraPadrao)}" customWidth="1"${aba.ocultaColunas.has(c) ? ' hidden="1"' : ""}${aba.nivelColunas?.get(c) ? ` outlineLevel="${aba.nivelColunas.get(c)}"` : ""}${recolhidaAbaixo(aba, "colunas", c) ? ' collapsed="1"' : ""}/>`;
   });
 
   const congelado = aba.congelarLinhas > 0 || aba.congelarColunas > 0;
@@ -131,7 +140,7 @@ function xmlAba(aba: Aba, compartilhadas: Map<string, number>, lista: string[], 
     : "";
   const mesclas = aba.mesclagens.map((m) => `<mergeCell ref="${indiceParaColuna(m.c1)}${m.l1 + 1}:${indiceParaColuna(m.c2)}${m.l2 + 1}"/>`);
 
-  return `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><worksheet ${NS} ${NS_R}>${aba.impressao?.ajustarLargura ? '<sheetPr><pageSetUpPr fitToPage="1"/></sheetPr>' : ""}<sheetViews><sheetView workbookViewId="0"${aba.mostrarGrade ? "" : ' showGridLines="0"'}>${painel}</sheetView></sheetViews><sheetFormatPr defaultRowHeight="${aba.alturaPadrao * 0.75}" defaultColWidth="${larguraEmCaracteres(aba.larguraPadrao)}"/>${cols.length ? `<cols>${cols.join("")}</cols>` : ""}<sheetData>${linhas.join("")}</sheetData>${xmlFiltro(aba)}${mesclas.length ? `<mergeCells count="${mesclas.length}">${mesclas.join("")}</mergeCells>` : ""}${condicionais}${xmlValidacoes(aba.validacoes ?? [], (m) => `${indiceParaColuna(m.c1)}${m.l1 + 1}:${indiceParaColuna(m.c2)}${m.l2 + 1}`)}${links}${xmlPagina(aba)}${temDesenho ? '<drawing r:id="rId1"/>' : ""}${vml ? `<legacyDrawing r:id="${vml}"/>` : ""}${tabelas.length ? `<tableParts count="${tabelas.length}">${tabelas.map((id) => `<tablePart r:id="${id}"/>`).join("")}</tableParts>` : ""}</worksheet>`;
+  return `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><worksheet ${NS} ${NS_R}>${aba.impressao?.ajustarLargura ? '<sheetPr><pageSetUpPr fitToPage="1"/></sheetPr>' : ""}<sheetViews><sheetView workbookViewId="0"${aba.mostrarGrade ? "" : ' showGridLines="0"'}>${painel}</sheetView></sheetViews><sheetFormatPr defaultRowHeight="${aba.alturaPadrao * 0.75}" defaultColWidth="${larguraEmCaracteres(aba.larguraPadrao)}"${nivelMaximo(aba, "linhas") ? ` outlineLevelRow="${nivelMaximo(aba, "linhas")}"` : ""}${nivelMaximo(aba, "colunas") ? ` outlineLevelCol="${nivelMaximo(aba, "colunas")}"` : ""}/>${cols.length ? `<cols>${cols.join("")}</cols>` : ""}<sheetData>${linhas.join("")}</sheetData>${xmlFiltro(aba)}${mesclas.length ? `<mergeCells count="${mesclas.length}">${mesclas.join("")}</mergeCells>` : ""}${condicionais}${xmlValidacoes(aba.validacoes ?? [], (m) => `${indiceParaColuna(m.c1)}${m.l1 + 1}:${indiceParaColuna(m.c2)}${m.l2 + 1}`)}${links}${xmlPagina(aba)}${temDesenho ? '<drawing r:id="rId1"/>' : ""}${vml ? `<legacyDrawing r:id="${vml}"/>` : ""}${tabelas.length ? `<tableParts count="${tabelas.length}">${tabelas.map((id) => `<tablePart r:id="${id}"/>`).join("")}</tableParts>` : ""}</worksheet>`;
 }
 
 function xmlFiltro(aba: Aba): string {

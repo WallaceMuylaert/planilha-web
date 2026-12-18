@@ -48,6 +48,10 @@ export interface AcoesEdicao {
   validacao(): void;
   limparValidacao(): void;
   nomes(): void;
+  /** Agrupar, desagrupar e mostrar níveis (estrutura de tópicos). */
+  grupo(acao: "agruparLinhas" | "agruparColunas" | "desagruparLinhas" | "desagruparColunas" | { nivel: "linhas" | "colunas"; n: number }): void;
+  /** Maior nível de agrupamento em uso nas linhas e nas colunas. */
+  niveisDeGrupo(): { linhas: number; colunas: number };
   localizar(substituir: boolean): void;
   grafico(tipo: TipoGrafico): void;
   imagem(): void;
@@ -543,6 +547,20 @@ export function criarFaixa(a: AcoesFaixa): Faixa {
         g(botao("Remover validação", "Tira a validação das células selecionadas", depois(() => ed.limparValidacao()), { rotulo: "Remover" })),
       ),
       grupo(grandes("Nomes", "Gerenciador de nomes: lista, cria, troca e exclui nomes definidos (Ctrl+F3)", "nomes", () => ed.nomes())),
+      grupo(
+        g(botao("Agrupar", "Agrupa as linhas ou colunas selecionadas: dá para recolher e expandir o grupo", (e) => menu(e.currentTarget as HTMLElement, [["Agrupar linhas selecionadas", () => ed.grupo("agruparLinhas")], ["Agrupar colunas selecionadas", () => ed.grupo("agruparColunas")]]), { icone: "tabela", grande: true, rotulo: "Agrupar", seta: true })),
+        g(botao("Desagrupar", "Tira um nível de agrupamento das linhas ou colunas selecionadas", (e) => menu(e.currentTarget as HTMLElement, [["Desagrupar linhas selecionadas", () => ed.grupo("desagruparLinhas")], ["Desagrupar colunas selecionadas", () => ed.grupo("desagruparColunas")]]), { icone: "tabela", grande: true, rotulo: "Desagrupar", seta: true })),
+        g(botao("Mostrar nível", "Mostra só até um nível dos grupos (1 = tudo recolhido)", (e) => {
+          const n = ed.niveisDeGrupo();
+          const itens: ItemMenu[] = [];
+          for (const eixo of ["linhas", "colunas"] as const) {
+            if (!n[eixo]) continue;
+            if (itens.length) itens.push("-");
+            for (let i = 1; i <= n[eixo] + 1; i++) itens.push([`Nível ${i} das ${eixo}`, () => ed.grupo({ nivel: eixo, n: i })]);
+          }
+          menu(e.currentTarget as HTMLElement, itens.length ? itens : [["Nenhum grupo ainda", () => undefined]]);
+        }, { icone: "tabela", grande: true, rotulo: "Nível", seta: true })),
+      ),
       grupo(grandes("Filtro", "Liga ou desliga o filtro na tabela selecionada (Ctrl+Shift+L)", "funil", () => ed.filtro()), grandes("Localizar", "Localizar e substituir (Ctrl+F / Ctrl+H)", "lupa", () => ed.localizar(true))),
       grupo(grandes("Classificar A→Z", "Ordena as linhas da seleção pela coluna da célula ativa, do menor para o maior", "az", () => ed.ordenar(true)), grandes("Classificar Z→A", "Ordena as linhas da seleção pela coluna da célula ativa, do maior para o menor", "za", () => ed.ordenar(false)), grandes("Personalizada", "Classifica por mais de uma coluna (ex.: setor e depois nome)", "az", () => ed.ordenarPersonalizado())),
       grupo(grandes("Para baixo", "Repete a primeira linha da seleção nas outras (Ctrl+D)", "preencherBaixo", () => ed.preencher("baixo")), grandes("À direita", "Repete a primeira coluna da seleção nas outras (Ctrl+R)", "direita", () => ed.preencher("direita"))),

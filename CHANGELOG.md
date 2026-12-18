@@ -22,6 +22,7 @@ Segue [Versionamento Semântico](https://semver.org/lang/pt-BR/). Enquanto a ver
 - **.xls:** lê links (externos, internos, e-mail, com dica) e imagens PNG/JPEG com a posição entre células. Gráficos do `.xls` ainda não.
 - **`DESLOC` (OFFSET) e `INDIRETO` (INDIRECT):** recalculam sempre que algo muda; `#REF!` para fora da planilha ou texto que não é referência.
 - **Margens e papel** (guia Layout): margens em centímetros (Normal, Larga, Estreita ou personalizadas) e tamanho do papel (A4, A3, A5, Carta, Legal); a impressão e o ajuste à largura usam o papel escolhido; lido e gravado no `.xlsx`.
+- **Agrupar linhas e colunas** (guia Dados → Agrupar, Desagrupar, Nível): até 7 níveis, quadradinho de + e − no cabeçalho do resumo do grupo para recolher e expandir, desfazível; acompanha inserir e excluir linhas; lido e gravado no `.xlsx` (`outlineLevel`, `collapsed`).
 - **Duplicar aba** (menu da aba): fórmulas, gráficos e tabelas da cópia ficam independentes da original.
 - **Foco na grade** depois de escolher uma aba (Ctrl+Z e as setas funcionam logo em seguida).
 - **Mover abas** arrastando ou pelo menu da aba; desfazível.

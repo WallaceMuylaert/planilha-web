@@ -1208,6 +1208,38 @@ console.log("Margens e papel");
   await p.close();
 }
 
+console.log("Agrupar linhas e colunas");
+{
+  const p = await abrir();
+  await clicar(p, 20, 0);
+  await p.keyboard.down("Shift");
+  await clicar(p, 22, 0);
+  await p.keyboard.up("Shift");
+  await p.getByRole("button", { name: "Dados", exact: true }).first().click();
+  await p.getByRole("button", { name: "Agrupar", exact: true }).click();
+  await p.getByRole("button", { name: "Agrupar linhas selecionadas" }).click();
+  const niveis = () => p.evaluate(() => [20, 21, 22, 23].map((l) => window.__v.planilha.abas[0].nivelLinhas?.get(l) ?? 0));
+  ok(JSON.stringify(await niveis()) === "[1,1,1,0]", `agrupar sobe um nível nas linhas selecionadas (${await niveis()})`);
+  const ocultas = () => p.evaluate(() => [...window.__v.planilha.abas[0].ocultaLinhas].filter((l) => l >= 20 && l <= 23).sort());
+  const resumo = await centro(p, 23, 0);
+  const lado = await p.evaluate(() => document.querySelector("canvas").getBoundingClientRect().left);
+  await p.mouse.click(lado + 8, resumo.y);
+  ok(JSON.stringify(await ocultas()) === "[20,21,22]", `clicar no − do resumo recolhe o grupo (${await ocultas()})`);
+  await p.evaluate(() => window.__v.desfazer());
+  ok((await ocultas()).length === 0, "desfazer mostra as linhas de volta");
+  await p.getByRole("button", { name: "Mostrar nível", exact: true }).click();
+  await p.getByRole("button", { name: "Nível 1 das linhas" }).click();
+  ok(JSON.stringify(await ocultas()) === "[20,21,22]", "Mostrar nível 1 recolhe tudo");
+  await p.evaluate(() => window.__v.desfazer());
+  await p.getByRole("button", { name: "Desagrupar", exact: true }).click();
+  await p.getByRole("button", { name: "Desagrupar linhas selecionadas" }).click();
+  ok(JSON.stringify(await niveis()) === "[0,0,0,0]", "desagrupar tira o nível");
+  await p.evaluate(() => window.__v.desfazer());
+  ok(JSON.stringify(await niveis()) === "[1,1,1,0]", "desfazer devolve o grupo");
+  ok(p.erros.length === 0, `sem erros no console ${p.erros.join(" | ")}`);
+  await p.close();
+}
+
 console.log("Cabeçalho e rodapé de impressão");
 {
   const p = await abrir();

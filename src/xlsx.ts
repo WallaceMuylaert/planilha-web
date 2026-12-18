@@ -223,9 +223,11 @@ function lerAba(nome: string, xmlCompleto: string, compartilhadas: string[], est
     const max = Math.min(Number(attr(col, "max")) - 1, min + 2000);
     const w = attr(col, "width");
     const oculta = attr(col, "hidden") === "1" || attr(col, "hidden") === "true";
+    const nivelCol = Number(attr(col, "outlineLevel") ?? 0);
     for (let c = min; c <= max; c++) {
       if (w !== null) aba.largurasColunas.set(c, larguraPx(Number(w)));
       if (oculta) aba.ocultaColunas.add(c);
+      if (nivelCol >= 1 && nivelCol <= 7) (aba.nivelColunas ??= new Map()).set(c, Math.trunc(nivelCol));
     }
   }
 
@@ -292,6 +294,8 @@ function lerAba(nome: string, xmlCompleto: string, compartilhadas: string[], est
     if (ht !== null) aba.alturasLinhas.set(l, Math.round(Number(ht) * PX_POR_PONTO));
     const oc = valorAttr(row.attrs, "hidden");
     if (oc === "1" || oc === "true") aba.ocultaLinhas.add(l);
+    const nl = Number(valorAttr(row.attrs, "outlineLevel") ?? 0);
+    if (nl >= 1 && nl <= 7) (aba.nivelLinhas ??= new Map()).set(l, Math.trunc(nl));
     let seqCol = 0;
     for (const c of celulasDoXml(row.miolo)) {
       const ref = valorAttr(c.attrs, "r");

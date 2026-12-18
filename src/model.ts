@@ -137,6 +137,9 @@ export interface Aba {
   congelarColunas: number;
   ocultaLinhas: Set<number>;
   ocultaColunas: Set<number>;
+  /** Nível de agrupamento de cada linha e coluna (1 a 7); o que não está no mapa está fora de grupos. */
+  nivelLinhas?: Map<number, number> | undefined;
+  nivelColunas?: Map<number, number> | undefined;
   mostrarGrade: boolean;
   graficos?: Grafico[] | undefined;
   imagens?: Imagem[] | undefined;

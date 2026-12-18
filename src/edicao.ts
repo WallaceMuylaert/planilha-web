@@ -416,6 +416,8 @@ interface FotoAba {
   mesclagens: Intervalo[];
   ocultaLinhas: Set<number>;
   ocultaColunas: Set<number>;
+  nivelLinhas: Map<number, number> | undefined;
+  nivelColunas: Map<number, number> | undefined;
   congelarLinhas: number;
   congelarColunas: number;
   linhas: number;
@@ -433,6 +435,7 @@ function foto(a: Aba): FotoAba {
   return {
     celulas: new Map(a.celulas), largurasColunas: new Map(a.largurasColunas), alturasLinhas: new Map(a.alturasLinhas),
     mesclagens: a.mesclagens.map((m) => ({ ...m })), ocultaLinhas: new Set(a.ocultaLinhas), ocultaColunas: new Set(a.ocultaColunas),
+    nivelLinhas: a.nivelLinhas ? new Map(a.nivelLinhas) : undefined, nivelColunas: a.nivelColunas ? new Map(a.nivelColunas) : undefined,
     congelarLinhas: a.congelarLinhas, congelarColunas: a.congelarColunas, linhas: a.linhas, colunas: a.colunas,
     condicionais: [...(a.condicionais ?? [])],
     validacoes: [...(a.validacoes ?? [])],
@@ -451,6 +454,8 @@ function restaurar(a: Aba, f: FotoAba): void {
   a.mesclagens = f.mesclagens.map((m) => ({ ...m }));
   a.ocultaLinhas = new Set(f.ocultaLinhas);
   a.ocultaColunas = new Set(f.ocultaColunas);
+  a.nivelLinhas = f.nivelLinhas ? new Map(f.nivelLinhas) : undefined;
+  a.nivelColunas = f.nivelColunas ? new Map(f.nivelColunas) : undefined;
   a.congelarLinhas = f.congelarLinhas;
   a.congelarColunas = f.congelarColunas;
   a.linhas = f.linhas;
@@ -645,11 +650,13 @@ function deslocar(aba: Aba, eixo: "l" | "c", em: number, n: number, modo: "inser
   if (eixo === "l") {
     aba.alturasLinhas = remapMapa(aba.alturasLinhas);
     aba.ocultaLinhas = remapSet(aba.ocultaLinhas);
+    if (aba.nivelLinhas) aba.nivelLinhas = remapMapa(aba.nivelLinhas);
     aba.congelarLinhas = modo === "inserir" ? (em < aba.congelarLinhas ? aba.congelarLinhas + n : aba.congelarLinhas) : Math.max(0, aba.congelarLinhas - Math.max(0, Math.min(aba.congelarLinhas, em + n) - em));
     aba.linhas = Math.max(0, modo === "inserir" ? aba.linhas + n : aba.linhas - n);
   } else {
     aba.largurasColunas = remapMapa(aba.largurasColunas);
     aba.ocultaColunas = remapSet(aba.ocultaColunas);
+    if (aba.nivelColunas) aba.nivelColunas = remapMapa(aba.nivelColunas);
     aba.congelarColunas = modo === "inserir" ? (em < aba.congelarColunas ? aba.congelarColunas + n : aba.congelarColunas) : Math.max(0, aba.congelarColunas - Math.max(0, Math.min(aba.congelarColunas, em + n) - em));
     aba.colunas = Math.max(0, modo === "inserir" ? aba.colunas + n : aba.colunas - n);
   }
