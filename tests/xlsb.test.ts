@@ -234,7 +234,7 @@ const area = (l1: number, c1: number, l2: number, c2: number): number[] => [...u
 const comFormula = (tipo: number, l: number, c: number, valor: number[], rgce: number[]): number[] => rec(tipo, [...u32(c), ...u32(0), ...valor, ...u16(0), ...u32(rgce.length), ...rgce, ...u32(0)]);
 const fNum = (c: number, v: number, rgce: number[]): number[] => comFormula(0x09, 0, c, f64(v), rgce);
 
-function xlsbComFormulas(linhas: number[][], extras: number[][] = [], arquivos: Record<string, Uint8Array> = {}): Uint8Array {
+function xlsbComFormulas(linhas: number[][], extras: number[][] = [], arquivos: Record<string, Uint8Array> = {}, nomes: number[][] = []): Uint8Array {
   const workbook = [
     ...rec(0x83, []), ...rec(0x8f, []),
     ...rec(0x9c, [...u32(0), ...u32(1), ...wide("rId1"), ...wide("Dados")]),
@@ -242,6 +242,7 @@ function xlsbComFormulas(linhas: number[][], extras: number[][] = [], arquivos: 
     ...rec(0x90, []),
     ...rec(0x165, []), // supbook interno
     ...rec(0x16a, [...u32(2), ...u32(0), ...u32(0), ...u32(0), ...u32(0), ...u32(1), ...u32(1)]), // ixti 0 = Dados, 1 = Minha aba
+    ...nomes.flat(),
     ...rec(0x84, []),
   ];
   const aba1 = [...rec(0x81, []), ...rec(0x91, []), ...linhas.flat(), ...extras.flat(), ...rec(0x92, []), ...rec(0x82, [])];
@@ -373,5 +374,32 @@ describe("xlsb: links, imagens e gráficos", () => {
     arquivos["xl/worksheets/_rels/sheet1.bin.rels"] = x[relAba!]!;
     const p = lerXlsb(xlsbComFormulas([linhaF(0), num(0, 1)], [], arquivos));
     expect((p.abas[0]!.graficos ?? []).length).toBeGreaterThan(0);
+  });
+
+  it("nomes definidos: lê os globais e os de aba, ignora os de impressão, e a fórmula que usa o nome fica com o nome", () => {
+    const f = (pl: ReturnType<typeof lerXlsb>, l: number, c: number) => pl.abas[0]!.celulas.get(`${l},${c}`)?.formula;
+    const abs = (l1: number, c1: number, l2: number, c2: number): number[] => [0x3b, ...u16(0), ...u32(l1), ...u32(l2), ...u16(c1), ...u16(c2)];
+    const refAbs = (l: number, c: number): number[] => [0x3a, ...u16(0), ...u32(l), ...u16(c)];
+    const nome = (n: string, itab: number, rgce: number[]): number[] => rec(0x27, [...u32(0), 0, ...u32(itab), ...wide(n), ...u32(rgce.length), ...rgce, ...u32(0), ...u32(0xffffffff)]);
+    const nomes = [
+      nome("Taxa", 0xffffffff, abs(0, 0, 4, 0)),
+      nome("_xlnm.Print_Area", 0, abs(0, 0, 9, 3)),
+      nome("Local", 0, refAbs(0, 1)),
+      nome("Quebrado", 0xffffffff, [0x20, 0, 0, 0, 0, 0, 0, 0, 0]), // matriz literal: não dá para ler
+    ];
+    const p = lerXlsb(xlsbComFormulas([
+      linhaF(0),
+      fNum(0, 6, [0x43, ...u32(1), ...funcVar(1, 4)]), // SUM(Taxa)
+      fNum(1, 4, [0x43, ...u32(3), 0x1e, ...u16(2), 0x05]), // Local*2
+      fNum(2, 1, [0x43, ...u32(2)]), // o nome número 2 é de impressão: não é nome para o usuário
+      fNum(3, 2, [0x43, ...u32(4)]), // nome que não deciframos
+    ], [], {}, nomes));
+    expect(p.nomes).toEqual([{ nome: "Taxa", ref: "Dados!$A$1:$A$5" }]);
+    expect(p.abas[0]!.nomes).toEqual([{ nome: "Local", ref: "Dados!$B$1" }]);
+    expect(f(p, 0, 0)).toBe("SUM(Taxa)");
+    expect(f(p, 0, 1)).toBe("Local*2");
+    expect(f(p, 0, 2)).toBeUndefined();
+    expect(f(p, 0, 3)).toBeUndefined();
+    expect(p.abas[0]!.celulas.get("0,3")?.valor).toBe(2); // o valor salvo continua
   });
 });

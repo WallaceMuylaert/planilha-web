@@ -35,6 +35,8 @@ export interface ContextoFormula {
   /** Célula-base (linha, coluna) para ponteiros relativos de fórmulas compartilhadas. */
   l: number;
   c: number;
+  /** Texto do nome definido de número `i` (1 = primeiro); null se não der para ler. */
+  nome?(i: number): string | null;
   /** Formato do .xls (BIFF8): referências menores, texto em bytes e sem funções do usuário. */
   b8?: boolean;
 }
@@ -176,6 +178,13 @@ function decodificar(rgce: Uint8Array, ctx: ContextoFormula): string {
       }
       case 0x25: case 0x2d: pilha.push(area(o, classe === 0x2d)); o += (2 * T + 4); break; // PtgArea, PtgAreaN
       // PtgMem*, nomes, matrizes literais e listas de tabela: desiste (default)
+      case 0x23: { // PtgName: índice (1 = primeiro nome do arquivo)
+        const nome = ctx.nome?.(b8 ? d.getUint16(o, true) : d.getUint32(o, true)) ?? null;
+        if (nome === null) throw new Desiste();
+        o += 4;
+        pilha.push(nome);
+        break;
+      }
       case 0x2a: o += T + 2; pilha.push("#REF!"); break;
       case 0x2b: o += (2 * T + 4); pilha.push("#REF!"); break;
       case 0x3a: case 0x3c: { // PtgRef3d, PtgRefErr3d

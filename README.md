@@ -119,8 +119,8 @@ Um gráfico na divisa de duas páginas pode ser cortado pelo navegador.
 `abrir(bytes, nome)` (ou `lerArquivo(bytes, { nome })`) olha o **conteúdo**, não só a extensão:
 
 - **.xlsx / .xlsm / .xltx / .xltm**: completo (estilos, fórmulas, gráficos, imagens, condicional, filtro, tabelas, validação, notas, links, impressão).
-- **.xlsb** (pasta de trabalho binária do Excel): valores, textos, estilos (fonte, cores e tema, preenchimento, bordas, alinhamento, formato), mesclagens, larguras, alturas, linhas, colunas e abas ocultas, painéis congelados. Fórmulas simples (operadores, referências, funções comuns, outras abas, compartilhadas) são lidas como fórmula; as com nomes ou matrizes literais vêm com o resultado salvo; imagens, gráficos e links também; formatação condicional, validação e tabelas ainda não.
-- **.xls** (Excel 97–2003): valores, fórmulas simples, estilos, bordas, mesclagens, larguras, painéis congelados.
+- **.xlsb** (pasta de trabalho binária do Excel): valores, textos, estilos (fonte, cores e tema, preenchimento, bordas, alinhamento, formato), mesclagens, larguras, alturas, linhas, colunas e abas ocultas, painéis congelados. Fórmulas simples (operadores, referências, funções comuns, outras abas, nomes definidos, compartilhadas) são lidas como fórmula; as com matrizes literais vêm com o resultado salvo; imagens, gráficos e links também; formatação condicional, validação e tabelas ainda não.
+- **.xls** (Excel 97–2003): valores, fórmulas simples, nomes definidos, estilos, bordas, mesclagens, larguras, painéis congelados.
 - **.ods** (LibreOffice/OpenOffice): valores, fórmulas, formatos, estilos, mesclagens, tamanhos, painéis.
 - **.csv / .tsv / .txt**: separador e codificação (UTF-8, UTF-16, Windows-1252) descobertos sozinhos; linha `sep=`; zero à esquerda e números longos (CPF, processo) ficam como texto.
 - **HTML com tabela** e **Planilha XML 2003** (o "xls" que muitos sistemas exportam).
@@ -185,7 +185,7 @@ Funções soltas (rodam sem tela): `lerArquivo`, `lerXlsx`, `escreverXlsx`, `ler
 ```bash
 npm install
 npm run dev        # playground local
-npm test           # 272 testes de lógica
+npm test           # 274 testes de lógica
 npm run typecheck
 npm run build      # gera ./dist (o que vai para o npm)
 npm run build:demo # gera ./site (o que vai para o GitHub Pages)
@@ -196,7 +196,7 @@ O `e2e` precisa do `npm run dev` ligado e de `PLAYWRIGHT_CHROMIUM=/caminho/do/ch
 
 ## O que ainda não tem
 
-- `.xls` do Excel 95 e arquivos com senha; nos `.xls` e `.xlsb`, os nomes definidos (as fórmulas que os usam ficam só com o valor salvo) e as matrizes literais; no `.xls`, os gráficos, as imagens e os links; no `.xlsb`, a formatação condicional, a validação e as tabelas (o `.xlsx` lê tudo isso).
+- `.xls` do Excel 95 e arquivos com senha; nos `.xls` e `.xlsb`, as matrizes literais (e nomes definidos cuja definição não é uma referência simples); no `.xls`, os gráficos, as imagens e os links; no `.xlsb`, a formatação condicional, a validação e as tabelas (o `.xlsx` lê tudo isso).
 - Fórmulas de matriz dinâmica (`FILTRAR`, `CLASSIFICAR`…); constantes de matriz só com números, textos, lógicos e erros.
 - Formas e caixas de texto, sparklines, tabelas dinâmicas, filtros por condição ("maior que…") de outros programas.
 - Editar séries, eixos e cores de um gráfico pela tela.

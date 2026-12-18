@@ -76,7 +76,7 @@ Legenda do U2: ✅ feito · 🟡 parcial · ❌ falta. Caixinha: `[x]` quando o 
 | Referências entre abas | ? | ✅ | | [x] |
 | Referências de tabela (`Tabela1[Col]`, `[@Col]`) | ? | ✅ | | [x] |
 | Constantes de matriz `{1,2;3,4}` | ? | ✅ | só números, textos, lógicos e erros | [x] |
-| Nomes definidos | ? | 🟡 | caixa de nome, gerenciador (Ctrl+F3), escopo de aba, gravar no `.xlsx`; falta ler nos `.xls`/`.xlsb` e renomear pelo gerenciador | [ ] |
+| Nomes definidos | ? | 🟡 | caixa de nome, gerenciador (Ctrl+F3), escopo de aba, gravar no `.xlsx`; lê também nos `.xls`/`.xlsb` (só com arquivos montados por nós); falta renomear pelo gerenciador | [ ] |
 | Matriz dinâmica (`FILTRAR`, `CLASSIFICAR`, `ÚNICO`) | ? | ❌ | | [ ] |
 | Fórmulas matriciais (Ctrl+Shift+Enter) | ? | ❌ | | [ ] |
 | Referência circular sem travar | ? | ✅ | vira erro | [x] |

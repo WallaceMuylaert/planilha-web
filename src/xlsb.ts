@@ -95,11 +95,18 @@ export function lerXlsb(bytes: Uint8Array, opcoes: OpcoesXlsb = {}): Planilha {
   let base1904 = false;
   const todasAbas: string[] = []; // todas as folhas, inclusive de gráfico: o índice das referências conta todas
   const supInterna: boolean[] = [];
+  const nomesBrutos: Array<{ nome: string; rgce: Uint8Array; itab: number }> = []; // na ordem do arquivo: PtgName usa o número
   const xtis: Array<{ sup: number; a: number; b: number }> = [];
   for (const r of registros(wb)) {
     const d = visao(r);
     if (r.tipo === 0x99 && r.dados.length >= 4) base1904 = (d.getUint32(0, true) & 1) !== 0;
-    else if (r.tipo === 0x163 || r.tipo === 0x165 || r.tipo === 0x166 || r.tipo === 0x29b) supInterna.push(r.tipo === 0x165 || r.tipo === 0x166);
+    else if (r.tipo === 0x27) { // BrtName: bandeiras (4), chave (1), aba (4), nome, fórmula
+      const n = r.dados.length >= 17 ? textoLargo(d, 9) : null;
+      const cce = n && n.fim + 4 <= r.dados.length ? d.getUint32(n.fim, true) : -1;
+      // ilegível: ocupa o número (PtgName conta todos), mas não vira nome
+      if (n && cce >= 0 && n.fim + 4 + cce <= r.dados.length) nomesBrutos.push({ nome: n.t, rgce: r.dados.subarray(n.fim + 4, n.fim + 4 + cce), itab: d.getUint32(5, true) });
+      else nomesBrutos.push({ nome: "", rgce: new Uint8Array(0), itab: 0xffffffff });
+    } else if (r.tipo === 0x163 || r.tipo === 0x165 || r.tipo === 0x166 || r.tipo === 0x29b) supInterna.push(r.tipo === 0x165 || r.tipo === 0x166);
     else if (r.tipo === 0x16a && r.dados.length >= 4) {
       const n = d.getUint32(0, true);
       for (let i = 0; i < n && 4 + i * 12 + 12 <= r.dados.length; i++) xtis.push({ sup: d.getUint32(4 + i * 12, true), a: d.getInt32(8 + i * 12, true), b: d.getInt32(12 + i * 12, true) });
@@ -209,12 +216,22 @@ export function lerXlsb(bytes: Uint8Array, opcoes: OpcoesXlsb = {}): Planilha {
     return e;
   };
 
+  // nomes definidos: o texto de cada um serve às fórmulas que o citam (PtgName); os de impressão ficam de fora
+  const textoDoNome: Array<string | null> = nomesBrutos.map((x) => (x.nome.startsWith("_xlnm.") || !x.nome ? null : x.nome));
+  const nomesDefinidos: Array<{ nome: string; ref: string; aba: string | null }> = [];
   /** Nome da aba de uma referência externa (BrtExternSheet); null se for de outra pasta de trabalho. */
   const nomeDaRef = (i: number): string | null => {
     const x = xtis[i];
     if (!x || !supInterna[x.sup] || x.a !== x.b) return null;
     return todasAbas[x.a] ?? null;
   };
+  const nomeDeFormula = (i: number): string | null => textoDoNome[i - 1] ?? null;
+  nomesBrutos.forEach((x, i) => {
+    if (!textoDoNome[i]) return;
+    const ref = decodificarFormula(x.rgce, { aba: nomeDaRef, nome: nomeDeFormula, l: 0, c: 0 });
+    if (ref) nomesDefinidos.push({ nome: x.nome, ref, aba: x.itab === 0xffffffff ? null : (todasAbas[x.itab] ?? null) });
+    else textoDoNome[i] = null; // sem decifrar a definição, quem usa o nome fica só com o valor salvo
+  });
 
   // ---- planilhas
   let total = 0;
@@ -243,7 +260,7 @@ export function lerXlsb(bytes: Uint8Array, opcoes: OpcoesXlsb = {}): Planilha {
       if (!cel) return;
       if (rgce[0] === 0x01) pendentes.push({ l, c, cel });
       else {
-        const f = decodificarFormula(rgce, { aba: nomeDaRef, l, c });
+        const f = decodificarFormula(rgce, { aba: nomeDaRef, nome: nomeDeFormula, l, c });
         if (f) cel.formula = f;
       }
     };
@@ -373,8 +390,15 @@ export function lerXlsb(bytes: Uint8Array, opcoes: OpcoesXlsb = {}): Planilha {
     for (const p of pendentes) {
       const m = compartilhadas.find((x) => p.l >= x.l1 && p.l <= x.l2 && p.c >= x.c1 && p.c <= x.c2);
       if (!m) continue;
-      const f = decodificarFormula(m.rgce, { aba: nomeDaRef, l: p.l, c: p.c });
+      const f = decodificarFormula(m.rgce, { aba: nomeDaRef, nome: nomeDeFormula, l: p.l, c: p.c });
       if (f) p.cel.formula = f;
+    }
+  }
+  for (const n of nomesDefinidos) {
+    if (n.aba === null) (b.planilha.nomes ??= []).push({ nome: n.nome, ref: n.ref });
+    else {
+      const dona = b.planilha.abas.find((a) => a.nome === n.aba!.slice(0, 31));
+      if (dona) (dona.nomes ??= []).push({ nome: n.nome, ref: n.ref });
     }
   }
   if (!b.planilha.abas.length) throw new Error("Nenhuma planilha neste .xlsb.");

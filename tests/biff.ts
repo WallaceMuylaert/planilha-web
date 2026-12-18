@@ -65,7 +65,7 @@ export function workbookDeTeste(): Uint8Array {
 
 /** Fórmulas BIFF8: `celulas` são registros já montados da aba "Dados"; a aba "Outra" tem 9 em A1. */
 export const biff = { u16, u32, f64, celula, texto16 };
-export function workbookComFormulas(celulas: number[][]): Uint8Array {
+export function workbookComFormulas(celulas: number[][], nomes: number[][] = []): Uint8Array {
   const fonte = rec(0x0031, [...u16(200), ...u16(0), ...u16(0x7fff), ...u16(400), ...u16(0), 0, 0, 0, 0, ...texto8("Arial")]);
   const globais = (pos1: number, pos2: number): number[] => [
     ...rec(0x0809, [...u16(0x0600), ...u16(0x0005), ...u16(0), ...u16(1997), ...u32(0), ...u32(0)]),
@@ -73,6 +73,7 @@ export function workbookComFormulas(celulas: number[][]): Uint8Array {
     ...rec(0x00e0, [...u16(0), ...u16(0), ...u16(1), 0x20, 0, 0, 0, ...u32(0), ...u32(0), ...u16(0x20c0)]),
     ...rec(0x01ae, [...u16(2), ...u16(0x0401)]),
     ...rec(0x0017, [...u16(2), ...u16(0), ...u16(0), ...u16(0), ...u16(0), ...u16(1), ...u16(1)]),
+    ...nomes.flat(),
     ...rec(0x0085, [...u32(pos1), 0, 0, ...texto8("Dados")]),
     ...rec(0x0085, [...u32(pos2), 0, 0, ...texto8("Minha aba")]),
     ...rec(0x000a, []),

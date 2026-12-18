@@ -44,4 +44,25 @@ describe("xls: fórmulas", () => {
     expect(f(p, 3, 2)).toBeUndefined();
     expect(p.abas[0]!.celulas.get("2,2")?.valor).toBe(3);
   });
+  it("nomes definidos: lê os globais e os de aba, ignora os embutidos, e a fórmula que usa o nome fica com o nome", () => {
+    const area3d = (l1: number, c1: number, l2: number, c2: number): number[] => [0x3b, ...u16(0), ...u16(l1), ...u16(l2), ...u16(c1), ...u16(c2)];
+    const ref3d = (l: number, c: number): number[] => [0x3a, ...u16(0), ...u16(l), ...u16(c)];
+    const nome = (n: string, itab: number, rgce: number[], embutido = false): number[] =>
+      rec(0x0018, [...u16(embutido ? 0x20 : 0), 0, n.length, ...u16(rgce.length), ...u16(0), ...u16(itab), ...u32(0), 0, ...[...n].map((c) => c.charCodeAt(0)), ...rgce]);
+    const nomes = [
+      nome("Taxa", 0, area3d(0, 0, 4, 0)),
+      nome("\u0006", 1, area3d(0, 0, 9, 3), true), // área de impressão: embutido
+      nome("Local", 1, ref3d(0, 1)),
+    ];
+    const pn = lerArquivo(ole(workbookComFormulas([
+      form(0, 0, 6, [0x43, ...u16(1), ...u16(0), ...funcVar(1, 4)]), // SUM(Taxa)
+      form(0, 1, 4, [0x43, ...u16(3), ...u16(0), 0x1e, ...u16(2), 0x05]), // Local*2
+      form(0, 2, 1, [0x43, ...u16(2), ...u16(0)]), // o nome número 2 é embutido
+    ], nomes)), { nome: "n.xls" });
+    expect(pn.nomes).toEqual([{ nome: "Taxa", ref: "Dados!$A$1:$A$5" }]);
+    expect(pn.abas[0]!.nomes).toEqual([{ nome: "Local", ref: "Dados!$B$1" }]);
+    expect(f(pn, 0, 0)).toBe("SUM(Taxa)");
+    expect(f(pn, 0, 1)).toBe("Local*2");
+    expect(f(pn, 0, 2)).toBeUndefined();
+  });
 });
