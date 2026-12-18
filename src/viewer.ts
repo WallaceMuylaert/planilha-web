@@ -5,7 +5,7 @@ import { formulaDeTela, formulaParaTela, recalcular } from "./formulas";
 import { deTSV, paraTSV } from "./colar";
 import { pareceCabecalho, expandirMesclagens, intervaloEntre, moverSeta, regiaoAtual, semCabecalho, type Posicao, type Tecla } from "./selecao";
 import { carregarFonte, fontesDoComputador, permissaoDeFontesConcedida, pilhaDeFonte, podeLerFontesDoComputador } from "./fontes";
-import { abasVisiveis, comandoOcultarAba, abaVazia, comandoExcluirAba, comandoMoverAba, comandoNovaAba, comandoRenomearAba, erroDoNome, nomeLivre } from "./abas";
+import { abasVisiveis, comandoOcultarAba, abaVazia, comandoDuplicarAba, comandoExcluirAba, comandoMoverAba, comandoNovaAba, comandoRenomearAba, erroDoNome, nomeLivre } from "./abas";
 import { areaDaAlca, mudancasAutoPreencher, type Sentido } from "./autopreencher";
 import { aplicarFiltro, mostrarTudo, valoresDaColuna } from "./filtro";
 import { localizar, mudancasSubstituir, type OpcoesBusca, type Posicionada } from "./localizar";
@@ -443,6 +443,7 @@ export class VisualizadorPlanilha {
           const ocultas = p ? p.abas.filter((x) => x.oculta === "hidden") : [];
           this.#abrirMenu(e.clientX, e.clientY, [
             ["Renomear", () => void this.renomearAba(i)],
+            ["Duplicar", () => this.duplicarAba(i)],
             ["Mover para a esquerda", () => this.moverAba(i, i - 1), i > 0],
             ["Mover para a direita", () => this.moverAba(i, i + 1), !!p && i < p.abas.length - 1],
             ["Ocultar", () => this.ocultarAba(i, true), visiveis > 1],
@@ -482,6 +483,19 @@ export class VisualizadorPlanilha {
     this.#cancelarEdicao();
     this.#executar(comandoNovaAba(p, this.#abaAtual + 1, aba));
     this.#trocarAba(p.abas.indexOf(aba));
+    this.#rolagem.focus({ preventScroll: true });
+  }
+
+  /** Duplica a aba `i` (logo depois dela) e vai para a cópia. Desfazível. */
+  duplicarAba(i: number): void {
+    const p = this.#planilha;
+    const aba = p?.abas[i];
+    if (!p || !aba || !this.#opcoes.editavel) return;
+    this.#cancelarEdicao();
+    const c = comandoDuplicarAba(p, aba);
+    this.#executar(c);
+    const copia = p.abas[i + 1];
+    if (copia) this.#trocarAba(i + 1);
     this.#rolagem.focus({ preventScroll: true });
   }
 

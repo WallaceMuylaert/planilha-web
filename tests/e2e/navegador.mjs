@@ -1053,6 +1053,24 @@ console.log("Mover aba (arrastar e menu)");
   await p.close();
 }
 
+console.log("Duplicar aba");
+{
+  const p = await abrir();
+  const nomes = () => p.evaluate(() => window.__v.planilha.abas.map((a) => a.nome));
+  const antes = await nomes();
+  await p.locator("button[data-aba='0']").click({ button: "right" });
+  await p.getByRole("menuitem", { name: "Duplicar" }).click();
+  const depois = await nomes();
+  ok(depois.length === antes.length + 1 && depois[1] === `${antes[0]} (2)`, `a cópia entra logo depois (${depois.join(" | ")})`);
+  const iguais = await p.evaluate(([a, b]) => { const x = window.__v.planilha.abas[a], y = window.__v.planilha.abas[b]; return x.celulas.size === y.celulas.size && (x.graficos?.length ?? 0) === (y.graficos?.length ?? 0) && (x.imagens?.length ?? 0) === (y.imagens?.length ?? 0); }, [0, 1]);
+  ok(iguais, "a cópia tem as mesmas células, gráficos e imagens");
+  ok(await p.evaluate(() => window.__v.planilha.abas.indexOf(window.__v.planilha.abas.find((a) => a.nome.endsWith("(2)"))) === 1), "a tela vai para a cópia");
+  await p.evaluate(() => window.__v.desfazer());
+  ok((await nomes()).length === antes.length, "desfazer remove a cópia");
+  ok(p.erros.length === 0, `sem erros no console ${p.erros.join(" | ")}`);
+  await p.close();
+}
+
 console.log("Abrir arquivo grande (em segundo plano)");
 {
   const p = await abrir();

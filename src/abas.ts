@@ -143,3 +143,51 @@ export function comandoMoverAba(p: Planilha, aba: Aba, para: number): Comando | 
     desfazer: () => mover(alvo, de),
   };
 }
+
+/** "Dados" → "Dados (2)"; cabe em 31 caracteres e não repete nome. */
+export function nomeDaCopia(p: Planilha, nome: string): string {
+  const usados = new Set(p.abas.map((a) => a.nome.toLowerCase()));
+  const base = nome.replace(/ \(\d+\)$/, "");
+  for (let i = 2; ; i++) {
+    const sufixo = ` (${i})`;
+    const candidato = base.slice(0, 31 - sufixo.length) + sufixo;
+    if (!usados.has(candidato.toLowerCase())) return candidato;
+  }
+}
+
+/**
+ * Cópia da aba, logo depois dela. As fórmulas sem nome de aba passam a olhar a própria cópia; os gráficos da cópia
+ * apontam para a cópia; tabelas ganham nome novo (o Excel exige nomes únicos) e as referências a elas na cópia acompanham.
+ */
+export function copiarAba(p: Planilha, aba: Aba): Aba {
+  const copia = structuredClone(aba);
+  copia.nome = nomeDaCopia(p, aba.nome);
+  copia.oculta = undefined;
+  const usados = new Set(p.abas.flatMap((a) => (a.tabelas ?? []).map((t) => t.nome.toLowerCase())));
+  const trocas: Array<[string, string]> = [];
+  for (const t of copia.tabelas ?? []) {
+    let n = 2;
+    while (usados.has(`${t.nome}_${n}`.toLowerCase())) n++;
+    const novo = `${t.nome}_${n}`;
+    usados.add(novo.toLowerCase());
+    trocas.push([t.nome, novo]);
+    t.nome = novo;
+  }
+  if (trocas.length) {
+    for (const cel of copia.celulas.values()) {
+      if (cel.formula === undefined) continue;
+      for (const [de, para] of trocas) cel.formula = cel.formula.replace(new RegExp(`\\b${de.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?=\\[)`, "g"), para);
+    }
+  }
+  for (const g of copia.graficos ?? []) {
+    for (const s of g.series) for (const k of ["nomeRef", "categorias", "valores", "x"] as const) if (typeof s[k] === "string") s[k] = renomearAbaNaFormula(s[k] as string, aba.nome, copia.nome) as never;
+    g.xmlOriginal = undefined; // o gráfico é gerado de novo ao salvar
+  }
+  return copia;
+}
+
+export function comandoDuplicarAba(p: Planilha, aba: Aba): Comando {
+  const copia = copiarAba(p, aba);
+  const c = comandoNovaAba(p, p.abas.indexOf(aba) + 1, copia);
+  return { ...c, rotulo: "Duplicar aba" };
+}
