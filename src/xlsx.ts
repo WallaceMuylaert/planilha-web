@@ -1,4 +1,5 @@
 import { strFromU8, unzipSync } from "fflate";
+import { PAPEL_PADRAO, papelDoCodigo } from "./papel";
 import { ancoraDePosicao, posicaoAbsoluta } from "./grafico";
 import { lerCondicionais, lerDxfs } from "./condicionalXlsx";
 import { lerValidacoes } from "./validacao";
@@ -317,6 +318,8 @@ function lerPagina(xml: string): ConfigImpressao | null {
   const cfg: ConfigImpressao = {};
   const ps = primeiro(xml, "pageSetup");
   if (attr(ps, "orientation") === "landscape") cfg.paisagem = true;
+  const papel = papelDoCodigo(Number(attr(ps, "paperSize")));
+  if (papel && papel !== PAPEL_PADRAO) cfg.papel = papel;
   const ajuste = attr(primeiro(xml, "pageSetUpPr"), "fitToPage");
   if ((ajuste === "1" || ajuste === "true") && (attr(ps, "fitToWidth") ?? "1") === "1") cfg.ajustarLargura = true;
   const hf = primeiro(xml, "headerFooter");

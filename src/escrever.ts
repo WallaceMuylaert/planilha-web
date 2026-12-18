@@ -1,4 +1,5 @@
 import { strToU8, zipSync } from "fflate";
+import { PAPEIS, PAPEL_PADRAO } from "./papel";
 import { indiceParaColuna } from "./xlsx";
 import type { Aba, Borda, Estilo, Planilha } from "./model";
 import { FORMATOS_EMBUTIDOS } from "./numfmt";
@@ -227,10 +228,10 @@ export function escreverXlsx(p: Planilha): Uint8Array {
 /** `pageMargins` e `pageSetup` (só se a aba tiver configuração de página). */
 function xmlPagina(aba: Aba): string {
   const cfg = aba.impressao;
-  if (!cfg || (!cfg.paisagem && !cfg.ajustarLargura && !cfg.margens && !cfg.cabecalho && !cfg.rodape && !cfg.primeiraDiferente && !cfg.paresDiferentes)) return "";
+  if (!cfg || (!cfg.paisagem && !cfg.ajustarLargura && !cfg.margens && !cfg.papel && !cfg.cabecalho && !cfg.rodape && !cfg.primeiraDiferente && !cfg.paresDiferentes)) return "";
   const m = cfg.margens ?? { esq: 0.7, dir: 0.7, cima: 0.75, baixo: 0.75 };
   const ps = [cfg.paisagem ? ' orientation="landscape"' : "", cfg.ajustarLargura ? ' fitToWidth="1" fitToHeight="0"' : ""].join("");
-  return `<pageMargins left="${m.esq}" right="${m.dir}" top="${m.cima}" bottom="${m.baixo}" header="0.3" footer="0.3"/>${ps ? `<pageSetup paperSize="9"${ps}/>` : ""}${xmlCabecalhoRodape(cfg)}`;
+  return `<pageMargins left="${m.esq}" right="${m.dir}" top="${m.cima}" bottom="${m.baixo}" header="0.3" footer="0.3"/>${ps || cfg.papel ? `<pageSetup paperSize="${PAPEIS[cfg.papel ?? PAPEL_PADRAO].codigo}"${ps}/>` : ""}${xmlCabecalhoRodape(cfg)}`;
 }
 
 /** `headerFooter`: ímpares (odd), pares (even) e primeira página (first), na ordem que o Excel exige. */

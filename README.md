@@ -110,7 +110,7 @@ Colunas, barras, linhas, áreas, pizza e dispersão aparecem no lugar certo, nos
 
 **Ctrl+P** ou o botão **Imprimir** (guia Layout, também no modo só leitura) abre o diálogo do navegador, onde dá para escolher **Salvar como PDF**. Sai a aba atual com estilos, bordas, mesclagens, efeitos de tabela e de formatação condicional, gráficos e imagens; linhas e colunas ocultas ficam de fora.
 
-Na guia Layout (ao editar): **orientação** (retrato/paisagem), **ajustar à largura**, **área de impressão**, **repetir linhas** no alto de cada página e **cabeçalho e rodapé** (esquerda, centro e direita, com opção de primeira página e páginas pares diferentes; `&P` página, `&N` total de páginas, `&D` data, `&A` aba, `&F` arquivo). Tudo isso é lido e gravado no `.xlsx` (`pageSetup`, `pageMargins`, `headerFooter`, `Print_Area`, `Print_Titles`). O cabeçalho e o rodapé saem no Chrome e no Edge; o Firefox ainda não desenha texto nas margens da página.
+Na guia Layout (ao editar): **orientação** (retrato/paisagem), **margens e papel** (A4, A3, A5, Carta, Legal; margens em centímetros), **ajustar à largura**, **área de impressão**, **repetir linhas** no alto de cada página e **cabeçalho e rodapé** (esquerda, centro e direita, com opção de primeira página e páginas pares diferentes; `&P` página, `&N` total de páginas, `&D` data, `&A` aba, `&F` arquivo). Tudo isso é lido e gravado no `.xlsx` (`pageSetup`, `pageMargins`, `headerFooter`, `Print_Area`, `Print_Titles`). O cabeçalho e o rodapé saem no Chrome e no Edge; o Firefox ainda não desenha texto nas margens da página.
 
 Um gráfico na divisa de duas páginas pode ser cortado pelo navegador.
 
@@ -185,11 +185,11 @@ Funções soltas (rodam sem tela): `lerArquivo`, `lerXlsx`, `escreverXlsx`, `ler
 ```bash
 npm install
 npm run dev        # playground local
-npm test           # 322 testes de lógica
+npm test           # 326 testes de lógica
 npm run typecheck
 npm run build      # gera ./dist (o que vai para o npm)
 npm run build:demo # gera ./site (o que vai para o GitHub Pages)
-npm run e2e        # 272 verificações no navegador de verdade
+npm run e2e        # 279 verificações no navegador de verdade
 ```
 
 O `e2e` precisa do `npm run dev` ligado e de `PLAYWRIGHT_CHROMIUM=/caminho/do/chrome`. O playground é publicado pelo GitHub Actions a cada push na `main` (`.github/workflows/pages.yml`; em **Settings → Pages → Source: GitHub Actions**).

@@ -119,7 +119,7 @@ export interface AcoesFaixa {
   imprimir(): void;
 }
 
-export type AcaoPagina = "paisagem" | "retrato" | "ajustar" | "area" | "limparArea" | "repetir" | "limparRepetir" | "cabecalho";
+export type AcaoPagina = "paisagem" | "retrato" | "ajustar" | "area" | "limparArea" | "repetir" | "limparRepetir" | "cabecalho" | "margens";
 
 export interface EstadoFaixa {
   zoom: number;
@@ -565,6 +565,7 @@ export function criarFaixa(a: AcoesFaixa): Faixa {
       pagina("Orientação", "Página em pé (retrato) ou deitada (paisagem)", "orientacao", () => [["Retrato", () => ed.pagina("retrato")], ["Paisagem", () => ed.pagina("paisagem")]]),
       pagina("Área de impressão", "Imprime só as células selecionadas", "area", () => [["Definir área de impressão", () => ed.pagina("area")], ["Limpar área de impressão", () => ed.pagina("limparArea")]]),
       pagina("Imprimir títulos", "Repete linhas no alto de cada página impressa", "tabela", () => [["Repetir as linhas selecionadas", () => ed.pagina("repetir")], ["Não repetir linhas", () => ed.pagina("limparRepetir")]]),
+      grandes("Margens e papel", "Margens da página e tamanho do papel (A4, Carta…)", "area", () => ed.pagina("margens")),
       grandes("Cabeçalho e rodapé", "Texto no alto e no pé de cada página impressa: número da página, data, nome da aba…", "area", () => ed.pagina("cabecalho")),
       grandes("Ajustar à largura", "Encolhe para caber na largura de uma página (clique de novo para desfazer)", "direita", () => ed.pagina("ajustar")),
     );

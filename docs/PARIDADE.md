@@ -129,7 +129,7 @@ Legenda do U2: ✅ feito · 🟡 parcial · ❌ falta. Caixinha: `[x]` quando o 
 | --- | --- | --- | --- | --- |
 | Imprimir e salvar em PDF | sim | ✅ | diálogo do navegador | [x] |
 | Orientação, ajustar à largura, área, linhas repetidas | sim (configurações de impressão) | ✅ | lido e gravado no `.xlsx` | [x] |
-| Margens e tamanho do papel pela tela | sim (configurações de impressão) | 🟡 | lê e grava as margens; sem tela para mudar | [ ] |
+| Margens e tamanho do papel pela tela | sim (configurações de impressão) | ✅ | Layout → Margens e papel: margens em cm (Normal, Larga, Estreita ou as suas) e papel A4, A3, A5, Carta ou Legal; no `.xlsx` | [x] |
 | Cabeçalho e rodapé, numeração de páginas | não citado | ✅ | esquerda/centro/direita, &P &N &D &A &F, no `.xlsx`; sai no Chrome/Edge (Firefox ignora); primeira página e páginas pares diferentes também | [x] |
 | Quebras de página manuais e visualização | sim (visualização de quebras) | ❌ | | [ ] |
 

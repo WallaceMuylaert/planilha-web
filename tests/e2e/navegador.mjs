@@ -1179,6 +1179,35 @@ console.log("Estilos de célula");
   await p.close();
 }
 
+console.log("Margens e papel");
+{
+  const p = await abrir();
+  await clicar(p, 22, 4);
+  await p.getByRole("button", { name: "Layout", exact: true }).first().click();
+  await p.getByRole("button", { name: "Margens e papel", exact: true }).click();
+  const dlg = p.getByRole("dialog", { name: "Margens e papel" });
+  await dlg.waitFor({ timeout: 3000 });
+  ok(/^\d+,\d{1,2}$/.test(await dlg.getByLabel("Esquerda (cm)").inputValue()), `a margem aparece em centímetros com vírgula (${await dlg.getByLabel("Esquerda (cm)").inputValue()})`);
+  await dlg.getByLabel("Tamanho do papel").selectOption("Carta");
+  await dlg.getByLabel("Margens prontas").selectOption("Larga");
+  ok((await dlg.getByLabel("Superior (cm)").inputValue()) === "2,54", "margens prontas preenchem os campos");
+  await dlg.getByLabel("Esquerda (cm)").fill("3,5");
+  await dlg.getByRole("button", { name: "OK" }).click();
+  const imp = await p.evaluate(() => window.__v.planilha.abas[0].impressao);
+  ok(imp?.papel === "Carta" && Math.abs(imp.margens.esq - 1.378) < 0.01 && imp.margens.dir === 1, `grava papel e margens (${JSON.stringify(imp)})`);
+  await p.keyboard.press("Control+z");
+  ok(!(await p.evaluate(() => window.__v.planilha.abas[0].impressao?.papel)), "Ctrl+Z desfaz");
+  await p.getByRole("button", { name: "Margens e papel", exact: true }).click();
+  const dlg2 = p.getByRole("dialog", { name: "Margens e papel" });
+  await dlg2.getByLabel("Direita (cm)").fill("abc");
+  await dlg2.getByRole("button", { name: "OK" }).click();
+  ok((await dlg2.getByRole("alert").textContent()).length > 0 && (await dlg2.isVisible()), "margem inválida é recusada com o motivo");
+  await p.keyboard.press("Escape");
+  ok(!(await dlg2.isVisible()), "Esc fecha");
+  ok(p.erros.length === 0, `sem erros no console ${p.erros.join(" | ")}`);
+  await p.close();
+}
+
 console.log("Cabeçalho e rodapé de impressão");
 {
   const p = await abrir();

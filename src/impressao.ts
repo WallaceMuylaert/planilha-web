@@ -1,4 +1,5 @@
 /** Impressão: monta uma página HTML com a aba (ou a área de impressão) para o navegador imprimir ou salvar em PDF. */
+import { PAPEIS, PAPEL_PADRAO } from "./papel";
 import { cssDeCabecalhoRodape } from "./cabecalho";
 import type { Aba, Borda, ConfigImpressao, Estilo, Intervalo } from "./model";
 export type { ConfigImpressao } from "./model";
@@ -64,7 +65,7 @@ export function htmlDeImpressao(
   const ctxCab = { arquivo: contexto.arquivo, aba: aba.nome, agora: contexto.agora ?? new Date() };
   // cabeçalho e rodapé nas margens da página (caixas de margem do CSS: Chrome e Edge; Firefox ainda ignora)
   const faixas = cssDeCabecalhoRodape(cfg, ctxCab);
-  const pagina = `@page{size:A4 ${cfg.paisagem ? "landscape" : "portrait"};margin:${m.cima}in ${m.dir}in ${m.baixo}in ${m.esq}in;${faixas.dentro}}${faixas.fora}`;
+  const pagina = `@page{size:${PAPEIS[cfg.papel ?? PAPEL_PADRAO].css} ${cfg.paisagem ? "landscape" : "portrait"};margin:${m.cima}in ${m.dir}in ${m.baixo}in ${m.esq}in;${faixas.dentro}}${faixas.fora}`;
   const cabeca = `<!DOCTYPE html><html><head><meta charset="utf-8"><title>${esc(aba.nome)}</title><style>${pagina}
 body{margin:0;-webkit-print-color-adjust:exact;print-color-adjust:exact}
 table{border-collapse:collapse;table-layout:fixed}
@@ -78,8 +79,9 @@ thead{display:table-header-group}
   for (let c = r.c1; c <= r.c2; c++) if (!aba.ocultaColunas.has(c)) colunas.push(c);
   const largura = (c: number): number => aba.largurasColunas.get(c) ?? aba.larguraPadrao;
   const total = colunas.reduce((s, c) => s + largura(c), 0);
-  // A4 útil em px (96 dpi): 8,27 x 11,69 pol. menos as margens
-  const util = ((cfg.paisagem ? 11.69 : 8.27) - m.esq - m.dir) * 96;
+  // largura útil em px (96 dpi): a do papel menos as margens
+  const folha = PAPEIS[cfg.papel ?? PAPEL_PADRAO];
+  const util = ((cfg.paisagem ? folha.alt : folha.larg) - m.esq - m.dir) * 96;
   const escala = cfg.ajustarLargura && total > util ? util / total : 1;
 
   // mesclagens: a âncora recebe colspan/rowspan; as outras células somem

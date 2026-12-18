@@ -1,5 +1,6 @@
 import { chave, type Aba, type Celula, type Estilo, type Flutuante, type Grafico, type Imagem, type RegraCondicional, type Intervalo, type Validacao, type Tabela, type EstiloCondicional, type Comentario, type Link, type TipoGrafico, type Planilha } from "./model";
 import { ajusteDoEstiloPronto } from "./estilosPadrao";
+import { MARGENS_PRONTAS, PAPEIS, PAPEL_PADRAO, POLEGADA_EM_CM, type Papel } from "./papel";
 import { interpretar, mudancasOrdenarPor, type NivelOrdem, mudancaRemover, mudancasAutoSoma, mudancasLimparFormato, Historico, alternarEstilo, celulasDoIntervalo, comandoCelulas, desmesclar, estiloDerivado, excluirColunas, excluirLinhas, inserirColunas, inserirLinhas, mesclar, mudancaEstilo, mudancaLimpar, mudancaTexto, mudancasBordas, mudancasOrdenar, mudancasPreencher, mudancasColar, copiarCelulas, type CopiaInterna, type ModoDeColar, ocultarReexibir, type AjusteEstilo, type Comando, type Mudanca } from "./edicao";
 import { escreverXlsx } from "./escrever";
 import { formulaDeTela, formulaParaTela, recalcular } from "./formulas";
@@ -2400,7 +2401,7 @@ export class VisualizadorPlanilha {
 
   #acoesDeEdicao(): AcoesEdicao {
     return {
-      pagina: (acao) => (acao === "cabecalho" ? void this.editarCabecalhoRodape() : this.configurarImpressao(acao)),
+      pagina: (acao) => (acao === "cabecalho" ? void this.editarCabecalhoRodape() : acao === "margens" ? void this.editarMargensEPapel() : this.configurarImpressao(acao)),
       desfazer: () => this.desfazer(),
       refazer: () => this.refazer(),
       salvar: () => this.salvar(),
@@ -3562,6 +3563,137 @@ export class VisualizadorPlanilha {
       desfazer() {
         aba.impressao = antes;
       },
+    });
+  }
+
+  /** Janela das margens (em centímetros) e do tamanho do papel. Entra no histórico como "Configurar página". */
+  editarMargensEPapel(): Promise<void> {
+    const aba = this.#aba;
+    if (!aba || !this.#opcoes.editavel) return Promise.resolve();
+    this.#confirmarEdicao();
+    return new Promise((fim) => {
+      const fundo = document.createElement("div");
+      Object.assign(fundo.style, { position: "fixed", inset: "0", zIndex: "1000", display: "flex", alignItems: "center", justifyContent: "center", background: "rgba(0,0,0,.35)" });
+      const caixa = document.createElement("form");
+      caixa.setAttribute("role", "dialog");
+      caixa.setAttribute("aria-label", "Margens e papel");
+      Object.assign(caixa.style, { display: "flex", flexDirection: "column", gap: "10px", width: "380px", maxWidth: "94%", padding: "16px", borderRadius: "10px", background: v("faixaBg"), color: v("botaoTexto"), boxShadow: "0 10px 30px rgba(0,0,0,.35)", font: "13px system-ui, sans-serif" });
+      const estiloCampo = { padding: "5px 8px", borderRadius: "6px", border: `1px solid ${v("borda")}`, background: "transparent", color: "inherit", font: "inherit", minWidth: "0" };
+      const atual = aba.impressao ?? {};
+      const m0 = atual.margens ?? MARGENS_PRONTAS.Normal;
+      const emCm = (pol: number): string => (Math.round(pol * POLEGADA_EM_CM * 100) / 100).toString().replace(".", this.#regiao.decimal);
+      const campos = {} as Record<"esq" | "dir" | "cima" | "baixo", { i: HTMLInputElement; original: number; mostrado: string }>;
+      const grade = document.createElement("div");
+      Object.assign(grade.style, { display: "grid", gridTemplateColumns: "1fr 1fr", gap: "8px" });
+      for (const [k, rotulo] of [["cima", "Superior (cm)"], ["baixo", "Inferior (cm)"], ["esq", "Esquerda (cm)"], ["dir", "Direita (cm)"]] as const) {
+        const l = document.createElement("label");
+        Object.assign(l.style, { display: "flex", flexDirection: "column", gap: "3px" });
+        const i = document.createElement("input");
+        i.value = emCm(m0[k]);
+        i.inputMode = "decimal";
+        i.setAttribute("aria-label", rotulo);
+        Object.assign(i.style, estiloCampo);
+        l.append(rotulo, i);
+        grade.append(l);
+        campos[k] = { i, original: m0[k], mostrado: i.value };
+      }
+      const pronta = document.createElement("select");
+      pronta.setAttribute("aria-label", "Margens prontas");
+      pronta.append(new Option("Personalizadas", ""), ...(Object.keys(MARGENS_PRONTAS) as Array<keyof typeof MARGENS_PRONTAS>).map((n) => new Option(n, n)));
+      const papel = document.createElement("select");
+      papel.setAttribute("aria-label", "Tamanho do papel");
+      for (const n of Object.keys(PAPEIS) as Papel[]) papel.append(new Option(n, n));
+      papel.value = atual.papel ?? PAPEL_PADRAO;
+      for (const s of [pronta, papel]) {
+        Object.assign(s.style, estiloCampo);
+        for (const o of Array.from(s.options)) Object.assign(o.style, { background: v("faixaBg"), color: v("botaoTexto") });
+      }
+      pronta.addEventListener("change", () => {
+        const m = MARGENS_PRONTAS[pronta.value as keyof typeof MARGENS_PRONTAS];
+        if (!m) return;
+        for (const k of ["esq", "dir", "cima", "baixo"] as const) {
+          campos[k].i.value = emCm(m[k]);
+          campos[k].mostrado = campos[k].i.value;
+          campos[k].original = m[k];
+        }
+      });
+      const rotular = (t: string, el: HTMLElement): HTMLLabelElement => {
+        const l = document.createElement("label");
+        Object.assign(l.style, { display: "flex", flexDirection: "column", gap: "3px" });
+        l.append(t, el);
+        return l;
+      };
+      const aviso = document.createElement("div");
+      aviso.setAttribute("role", "alert");
+      aviso.style.color = "#d13438";
+      const botoes = document.createElement("div");
+      Object.assign(botoes.style, { display: "flex", justifyContent: "flex-end", gap: "8px" });
+      const botao = (t: string, tipo: "submit" | "button"): HTMLButtonElement => {
+        const b = document.createElement("button");
+        b.type = tipo;
+        b.textContent = t;
+        Object.assign(b.style, { padding: "5px 14px", borderRadius: "6px", border: `1px solid ${v("borda")}`, background: "transparent", color: "inherit", font: "inherit", cursor: "pointer" });
+        return b;
+      };
+      const cancelar = botao("Cancelar", "button");
+      botoes.append(cancelar, botao("OK", "submit"));
+      const titulo = document.createElement("strong");
+      titulo.textContent = "Margens e papel";
+      caixa.append(titulo, rotular("Tamanho do papel", papel), rotular("Margens prontas", pronta), grade, aviso, botoes);
+      fundo.append(caixa);
+      const aoTeclar = (e: KeyboardEvent): void => {
+        if (e.key === "Escape") {
+          e.stopPropagation();
+          sair();
+        }
+      };
+      document.addEventListener("keydown", aoTeclar, true);
+      const sair = (): void => {
+        document.removeEventListener("keydown", aoTeclar, true);
+        fundo.remove();
+        this.#rolagem.focus({ preventScroll: true });
+        fim();
+      };
+      cancelar.addEventListener("click", sair);
+      fundo.addEventListener("pointerdown", (e) => e.target === fundo && sair());
+      caixa.addEventListener("submit", (e) => {
+        e.preventDefault();
+        const m = { esq: 0, dir: 0, cima: 0, baixo: 0 };
+        for (const k of ["esq", "dir", "cima", "baixo"] as const) {
+          const c = campos[k];
+          if (c.i.value === c.mostrado) m[k] = c.original; // não mexeu: guarda o valor exato do arquivo
+          else {
+            const cm = Number(c.i.value.trim().replace(",", "."));
+            if (!c.i.value.trim() || !Number.isFinite(cm) || cm < 0 || cm > 20) {
+              aviso.textContent = "Use um número de 0 a 20 centímetros em cada margem.";
+              c.i.focus();
+              return;
+            }
+            m[k] = Math.round((cm / POLEGADA_EM_CM) * 1000) / 1000;
+          }
+        }
+        const antes = aba.impressao ? { ...aba.impressao } : undefined;
+        const novo = { ...(aba.impressao ?? {}) };
+        const padrao = MARGENS_PRONTAS.Normal;
+        if (m.esq === padrao.esq && m.dir === padrao.dir && m.cima === padrao.cima && m.baixo === padrao.baixo && !atual.margens) delete novo.margens;
+        else novo.margens = m;
+        if (papel.value === PAPEL_PADRAO) delete novo.papel;
+        else novo.papel = papel.value as Papel;
+        const depois = Object.keys(novo).length ? novo : undefined;
+        sair();
+        this.#cancelarEdicao();
+        this.#executar({
+          rotulo: "Configurar página",
+          fazer() {
+            aba.impressao = depois;
+          },
+          desfazer() {
+            aba.impressao = antes;
+          },
+        });
+      });
+      this.#raiz.append(fundo);
+      papel.focus();
     });
   }
 

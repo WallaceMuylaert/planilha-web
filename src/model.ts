@@ -160,6 +160,8 @@ export interface NomeDefinido {
   ref: string;
 }
 
+import type { Papel } from "./papel";
+
 export interface ConfigImpressao {
   paisagem?: boolean | undefined;
   /** Encolhe para caber na largura de uma página. */
@@ -179,6 +181,8 @@ export interface ConfigImpressao {
   paresDiferentes?: boolean | undefined;
   cabecalhoPar?: string | undefined;
   rodapePar?: string | undefined;
+  /** Tamanho do papel (o padrão é A4). */
+  papel?: Papel | undefined;
   /** Margens em polegadas, como no .xlsx. */
   margens?: { esq: number; dir: number; cima: number; baixo: number } | undefined;
 }
