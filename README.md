@@ -86,7 +86,7 @@ Digite `=` numa célula. Funciona com **nomes em português ou inglês** (`=SOMA
 - **Constantes de matriz:** `{1,2;3,4}` (na tela em português: `{1\2;3\4}`), por exemplo `=SOMA({1,2,3}*{10,20,30})`.
 - **Nomes definidos:** `=SOMA(Vendas)`, `=Total*Taxa`. Digite um nome novo na **caixa de nome** (ao lado da barra de fórmula) com um intervalo selecionado para dar nome a ele; digitar um nome existente leva até ele. Valem para a pasta toda ou só para uma aba, acompanham inserir/excluir linhas e colunas e renomear abas, e são lidos e gravados no `.xlsx`. O **gerenciador de nomes** (guia Dados → Nomes, ou Ctrl+F3) lista, cria, troca a referência e exclui; cada passo entra no histórico (`definirNome`, `excluirNome`, `gerenciarNomes` e `nomes` na API).
 - **Tabelas:** `Tabela1[Coluna]`, `Tabela1[[#This Row],[Coluna]]`, `[@Coluna]`, `[#All]`, `[#Headers]`, `[#Totals]`, `[[Col1]:[Col2]]`.
-- **209 funções:** matemática, texto, lógica, procura (`PROCV`, `PROCX`, `ÍNDICE`, `CORRESP`, `LOOKUP`…), data e hora (`DATADIF`, `DIATRABALHO`, `FIMMÊS`, `NÚMSEMANA`…), estatística (`MÉDIASES`, `MÁXIMOSES`, `DESVPAD`, `VAR`, `PERCENTIL`, `QUARTIL`, `CORREL`, `INCLINAÇÃO`, `PREVISÃO`…), matrizes (`CLASSIFICARPOR`, `PEGAR`, `EMPILHARV`, `MATRIZ.MULT`…), financeiras (`PGTO`, `VF`, `VP`, `NPER`, `VPL`, `TIR`, `TAXA`, `IPGTO`, `PPGTO`) e informação (`É.NÚM`, `ÉERRO`…).
+- **211 funções:** matemática, texto, lógica, procura (`PROCV`, `PROCX`, `ÍNDICE`, `CORRESP`, `LOOKUP`…), data e hora (`DATADIF`, `DIATRABALHO`, `FIMMÊS`, `NÚMSEMANA`…), estatística (`MÉDIASES`, `MÁXIMOSES`, `DESVPAD`, `VAR`, `PERCENTIL`, `QUARTIL`, `CORREL`, `INCLINAÇÃO`, `PREVISÃO`…), matrizes (`CLASSIFICARPOR`, `PEGAR`, `EMPILHARV`, `MATRIZ.MULT`…), financeiras (`PGTO`, `VF`, `VP`, `NPER`, `VPL`, `TIR`, `TAXA`, `IPGTO`, `PPGTO`) e informação (`É.NÚM`, `ÉERRO`…). `DESLOC` e `INDIRETO` devolvem referências (servem em `SOMA`, `LIN`, `COLS`…); `INDIRETO` só aceita referências e nomes (nunca executa o texto) e não suporta o estilo L1C1.
 - **Erros** como no Excel (`#DIV/0!`, `#VALUE!`, `#REF!`, `#NAME?`, `#N/A`, `#NUM!`); referência circular vira erro em vez de travar.
 - **Recalcula só o que depende** do que mudou (inclusive ao desfazer). **Inserir ou excluir linhas e colunas reescreve as referências**, em todas as abas.
 - **Ao abrir**, o que o Excel já calculou não é tocado; só as fórmulas que vieram sem valor são calculadas. Fórmulas compartilhadas do Excel são expandidas.
@@ -185,7 +185,7 @@ Funções soltas (rodam sem tela): `lerArquivo`, `lerXlsx`, `escreverXlsx`, `ler
 ```bash
 npm install
 npm run dev        # playground local
-npm test           # 314 testes de lógica
+npm test           # 322 testes de lógica
 npm run typecheck
 npm run build      # gera ./dist (o que vai para o npm)
 npm run build:demo # gera ./site (o que vai para o GitHub Pages)

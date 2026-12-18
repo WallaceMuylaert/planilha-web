@@ -34,6 +34,7 @@ const PT: Record<string, string> = {
   SENH: "SINH", COSH: "COSH", TANH: "TANH", ASENH: "ASINH", ACOSH: "ACOSH", ATANH: "ATANH", IPGTO: "IPMT", PPGTO: "PPMT", DPD: "SLN", SDA: "SYD", EFETIVA: "EFFECT", NOMINAL: "NOMINAL",
   CLASSIFICARPOR: "SORTBY", PEGAR: "TAKE", DESCARTAR: "DROP", ESCOLHERCOLS: "CHOOSECOLS", ESCOLHERLINS: "CHOOSEROWS", EMPILHARH: "HSTACK", EMPILHARV: "VSTACK", PARACOL: "TOCOL", PARALIN: "TOROW",
   CORRESPX: "XMATCH", "MATRIZ.MULT": "MMULT", "DEF.NÚM.DEC": "FIXED", "DEF.NUM.DEC": "FIXED", DIVIDIRTEXTO: "TEXTSPLIT",
+  DESLOC: "OFFSET", INDIRETO: "INDIRECT",
   SINAL: "SIGN", LN: "LN", LOG: "LOG", LOG10: "LOG10", EXP: "EXP", ORDEM: "RANK", MULT: "PRODUCT",
   "MÉDIASES": "AVERAGEIFS", "MÁXIMOSES": "MAXIFS", "MÍNIMOSES": "MINIFS", "SENÃODISP": "IFNA", "PARÂMETRO": "SWITCH", OUEXCL: "XOR",
   DATAM: "EDATE", "FIMMÊS": "EOMONTH", DATADIF: "DATEDIF", DIAS: "DAYS", DIATRABALHOTOTAL: "NETWORKDAYS", DIATRABALHO: "WORKDAY",
@@ -335,8 +336,60 @@ export function resolverNome(n: Extract<Nodo, { t: "nome" }>, c: Contexto): Nodo
 /** Para as funções que olham a referência (LIN, COL, LINS, COLS): troca o nome pelo que ele aponta. */
 function semNome(n: Nodo | undefined, c: Contexto): Nodo | undefined {
   let x = n;
-  for (let i = 0; i < 16 && x?.t === "nome"; i++) x = resolverNome(x, c);
+  for (let i = 0; i < 16 && (x?.t === "nome" || (x?.t === "fn" && (x.nome === "OFFSET" || x.nome === "INDIRECT"))); i++) x = x.t === "nome" ? resolverNome(x, c) : referenciaDinamica(x, c);
   return x;
+}
+
+const ERRO_REF: Nodo = { t: "err", v: "#REF!" };
+const semAncora = (p: Ponto): Ponto => ({ ...p, absL: true, absC: true });
+
+/**
+ * OFFSET e INDIRECT devolvem uma referência, não um valor: aqui ela vira o nó de célula ou de intervalo que o
+ * resto (SOMA, LIN, COLS…) já sabe usar. Qualquer problema vira #REF!. Nada do texto de INDIRECT é executado:
+ * só é aceito se for uma referência ou um nome.
+ */
+function referenciaDinamica(n: Extract<Nodo, { t: "fn" }>, c: Contexto): Nodo {
+  const numero = (x: Nodo | undefined, padrao: number): number | null => {
+    if (!x || x.t === "vazio") return padrao;
+    const v = paraNumero(primeiro(avaliar(x, c)));
+    return ehErro(v) ? null : Math.trunc(v);
+  };
+  if (n.nome === "INDIRECT") {
+    const t = primeiro(avaliar(n.args[0] ?? { t: "vazio" }, c));
+    if (typeof t !== "string" || !t.trim()) return ERRO_REF;
+    if (n.args[1]) {
+      const a1 = paraBool(primeiro(avaliar(n.args[1], c)));
+      if (ehErro(a1) || !a1) return ERRO_REF; // estilo L1C1 não é suportado
+    }
+    let r: Nodo;
+    try {
+      r = analisar(t.trim());
+    } catch {
+      return ERRO_REF;
+    }
+    if (r.t === "ref" || r.t === "range") return r;
+    if (r.t === "nome") return semNome(r, c) ?? ERRO_REF;
+    return ERRO_REF;
+  }
+  const base = semNome(n.args[0], c);
+  if (!base || (base.t !== "ref" && base.t !== "range")) return ERRO_REF;
+  const topo = base.t === "ref" ? base.p.l : Math.min(base.a.l, base.b.l);
+  const esq = base.t === "ref" ? base.p.c : Math.min(base.a.c, base.b.c);
+  const alt0 = base.t === "ref" ? 1 : Math.abs(base.b.l - base.a.l) + 1;
+  const larg0 = base.t === "ref" ? 1 : Math.abs(base.b.c - base.a.c) + 1;
+  const dl = numero(n.args[1], 0);
+  const dc = numero(n.args[2], 0);
+  const alt = numero(n.args[3], alt0);
+  const larg = numero(n.args[4], larg0);
+  if (dl === null || dc === null || alt === null || larg === null || alt < 1 || larg < 1) return ERRO_REF;
+  const l1 = topo + dl;
+  const c1 = esq + dc;
+  const l2 = l1 + alt - 1;
+  const c2 = c1 + larg - 1;
+  if (l1 < 0 || c1 < 0 || l2 > LIM_L || c2 > LIM_C) return ERRO_REF;
+  const a: Ponto = semAncora({ l: l1, c: c1, absL: false, absC: false });
+  if (alt === 1 && larg === 1) return { t: "ref", aba: base.aba, p: a };
+  return { t: "range", aba: base.aba, a, b: semAncora({ l: l2, c: c2, absL: false, absC: false }) };
 }
 
 /** Troca a referência estruturada pelo intervalo real. `ctx.l`/`ctx.c` dizem onde a fórmula está. */
@@ -2068,6 +2121,8 @@ const FUNCOES: Record<string, Fn> = {
   RAND: () => Math.random(),
   RANDBETWEEN: dois((a, b) => (a > b ? E.NUM : Math.ceil(a) + Math.floor(Math.random() * (Math.floor(b) - Math.ceil(a) + 1)))),
   SUMSQ: comNum((n) => n.reduce((s, x) => s + x * x, 0)),
+  OFFSET: (a, c) => avaliar(referenciaDinamica({ t: "fn", nome: "OFFSET", args: a }, c), c),
+  INDIRECT: (a, c) => avaliar(referenciaDinamica({ t: "fn", nome: "INDIRECT", args: a }, c), c),
   ROW: (a, c) => {
     const n = semNome(a[0], c);
     return n?.t === "ref" ? n.p.l + 1 : n?.t === "range" ? Math.min(n.a.l, n.b.l) + 1 : E.VALUE;
